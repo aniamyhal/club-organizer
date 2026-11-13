@@ -1,18 +1,49 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../theme/app_colors.dart';
+import '../../features/auth/data/auth_repository.dart';
+import '../../features/auth/data/user_display.dart';
+import 'user_avatar.dart';
 
 class AppShell extends StatelessWidget {
-  const AppShell({required this.state, required this.child, super.key});
+  AppShell({required this.state, required this.child, super.key});
 
   final GoRouterState state;
   final Widget child;
 
   String get activeRoute => state.uri.path;
 
-  String get title => switch (activeRoute) {
-    '/home' => 'Вітаємо, Анно!',
+  static const _weekdays = [
+    'Понеділок',
+    'Вівторок',
+    'Середа',
+    'Четвер',
+    "П'ятниця",
+    'Субота',
+    'Неділя',
+  ];
+  static const _months = [
+    'січня',
+    'лютого',
+    'березня',
+    'квітня',
+    'травня',
+    'червня',
+    'липня',
+    'серпня',
+    'вересня',
+    'жовтня',
+    'листопада',
+    'грудня',
+  ];
+  final _authRepository = AuthRepository();
+  late final Stream<User?> _userChanges = _authRepository.userChanges();
+
+  String _title(UserDisplay display) => switch (activeRoute) {
+    '/home' =>
+      display.firstName.isEmpty ? 'Вітаємо!' : 'Вітаємо, ${display.firstName}!',
     '/schedule' => 'Розклад',
     '/members' => 'Учасники',
     '/tasks' => 'Завдання',
@@ -21,8 +52,8 @@ class AppShell extends StatelessWidget {
     _ => '',
   };
 
-  String get subtitle => switch (activeRoute) {
-    '/home' => 'Четвер, 1 жовтня 2026',
+  String get _subtitle => switch (activeRoute) {
+    '/home' => _formatDate(DateTime.now()),
     '/schedule' => 'Плануйте зустрічі та заняття гуртка.',
     '/members' => 'Керуйте списком учасників гуртка.',
     '/tasks' => 'Переглядайте завдання гуртка.',
@@ -30,6 +61,11 @@ class AppShell extends StatelessWidget {
     '/profile' => 'Керуйте особистими даними та налаштуваннями безпеки',
     _ => '',
   };
+
+  static String _formatDate(DateTime date) {
+    return '${_weekdays[date.weekday - 1]}, ${date.day} '
+        '${_months[date.month - 1]} ${date.year}';
+  }
 
   static const _routes = <String>[
     '/home',
@@ -62,43 +98,58 @@ class AppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _PageHeader(title: title, subtitle: subtitle),
-        Expanded(child: child),
-      ],
-    );
-    final compact = MediaQuery.sizeOf(context).width < 700;
-    return Scaffold(
-      body: SafeArea(
-        child: Row(
+    return StreamBuilder<User?>(
+      stream: _userChanges,
+      initialData: _authRepository.currentUser,
+      builder: (context, snapshot) {
+        final user = snapshot.connectionState == ConnectionState.waiting
+            ? snapshot.data ?? _authRepository.currentUser
+            : snapshot.data;
+        final display = UserDisplay.fromUser(user);
+        final compact = MediaQuery.sizeOf(context).width < 700;
+        final content = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!compact)
-              _SideNavigation(
-                activeRoute: activeRoute,
-                onSelect: (route) => _navigate(context, route),
-              ),
-            Expanded(child: content),
+            _PageHeader(
+              title: _title(display),
+              subtitle: _subtitle,
+              initials: display.initials,
+              photoUrl: display.photoUrl,
+            ),
+            Expanded(child: child),
           ],
-        ),
-      ),
-      bottomNavigationBar: compact
-          ? NavigationBar(
-              selectedIndex: _routes
-                  .indexOf(activeRoute)
-                  .clamp(0, _routes.length - 1),
-              onDestinationSelected: (index) =>
-                  _navigate(context, _routes[index]),
-              destinations: List.generate(
-                _routes.length,
-                (index) => NavigationDestination(
-                  icon: Icon(_icons[index]),
-                  label: _labels[index],
-                ),
-              ),
-            )
-          : null,
+        );
+        return Scaffold(
+          body: SafeArea(
+            child: Row(
+              children: [
+                if (!compact)
+                  _SideNavigation(
+                    activeRoute: activeRoute,
+                    onSelect: (route) => _navigate(context, route),
+                  ),
+                Expanded(child: content),
+              ],
+            ),
+          ),
+          bottomNavigationBar: compact
+              ? NavigationBar(
+                  selectedIndex: _routes
+                      .indexOf(activeRoute)
+                      .clamp(0, _routes.length - 1),
+                  onDestinationSelected: (index) =>
+                      _navigate(context, _routes[index]),
+                  destinations: List.generate(
+                    _routes.length,
+                    (index) => NavigationDestination(
+                      icon: Icon(_icons[index]),
+                      label: _labels[index],
+                    ),
+                  ),
+                )
+              : null,
+        );
+      },
     );
   }
 }
@@ -202,10 +253,17 @@ class _RailItem extends StatelessWidget {
 }
 
 class _PageHeader extends StatelessWidget {
-  const _PageHeader({required this.title, required this.subtitle});
+  const _PageHeader({
+    required this.title,
+    required this.subtitle,
+    required this.initials,
+    required this.photoUrl,
+  });
 
   final String title;
   final String subtitle;
+  final String initials;
+  final String? photoUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -234,20 +292,14 @@ class _PageHeader extends StatelessWidget {
           ),
           const SizedBox(width: 16),
           InkWell(
-  customBorder: const CircleBorder(),
-  onTap: () => context.go('/profile'),
-  child: const CircleAvatar(
-    radius: 22,
-    backgroundColor: AppColors.primaryContainer,
-    child: Text(
-      'АМ',
-      style: TextStyle(
-        color: AppColors.primary,
-        fontWeight: FontWeight.w700,
-      ),
-    ),
-  ),
-),
+            customBorder: const CircleBorder(),
+            onTap: () => context.go('/profile'),
+            child: UserAvatar(
+              initials: initials,
+              photoUrl: photoUrl,
+              radius: 22,
+            ),
+          ),
         ],
       ),
     );

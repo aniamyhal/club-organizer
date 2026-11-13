@@ -11,6 +11,13 @@ class AppTextField extends StatefulWidget {
     this.helperStyle,
     this.initialValue,
     this.keyboardType,
+    this.controller,
+    this.validator,
+    this.enabled = true,
+    this.readOnly = false,
+    this.suffixIcon,
+    this.onChanged,
+    this.autovalidateMode,
   });
 
   final String label;
@@ -21,6 +28,13 @@ class AppTextField extends StatefulWidget {
   final TextStyle? helperStyle;
   final String? initialValue;
   final TextInputType? keyboardType;
+  final TextEditingController? controller;
+  final FormFieldValidator<String>? validator;
+  final bool enabled;
+  final bool readOnly;
+  final Widget? suffixIcon;
+  final ValueChanged<String>? onChanged;
+  final AutovalidateMode? autovalidateMode;
 
   @override
   State<AppTextField> createState() => _AppTextFieldState();
@@ -32,9 +46,15 @@ class _AppTextFieldState extends State<AppTextField> {
   @override
   Widget build(BuildContext context) {
     return TextFormField(
-      initialValue: widget.initialValue,
+      controller: widget.controller,
+      initialValue: widget.controller == null ? widget.initialValue : null,
       obscureText: widget.obscureText || (widget.isPassword && _obscureText),
       keyboardType: widget.keyboardType,
+      enabled: widget.enabled,
+      readOnly: widget.readOnly,
+      onChanged: widget.onChanged,
+      autovalidateMode: widget.autovalidateMode,
+      validator: widget.validator,
       decoration: InputDecoration(
         labelText: widget.label,
         helperText: widget.helperText,
@@ -42,14 +62,16 @@ class _AppTextFieldState extends State<AppTextField> {
         suffixIcon: widget.isPassword && widget.showVisibilityToggle
             ? IconButton(
                 tooltip: _obscureText ? 'Показати пароль' : 'Сховати пароль',
-                onPressed: () => setState(() => _obscureText = !_obscureText),
+                onPressed: widget.enabled
+                    ? () => setState(() => _obscureText = !_obscureText)
+                    : null,
                 icon: Icon(
                   _obscureText
                       ? Icons.visibility_outlined
                       : Icons.visibility_off_outlined,
                 ),
               )
-            : null,
+            : widget.suffixIcon,
       ),
     );
   }
