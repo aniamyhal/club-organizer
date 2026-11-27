@@ -1,123 +1,97 @@
-import 'dart:async';
-
-import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+/// Помилка авторизації з машинним кодом, який перекладає
+/// `authErrorMessage()` у зрозумілий текст для користувача.
+class AuthException implements Exception {
+  const AuthException(this.code);
+
+  final String code;
+
+  @override
+  String toString() => 'AuthException($code)';
+}
+
+/// Репозиторій авторизації поверх Firebase Authentication.
+///
+/// [auth] можна передати в тестах, щоб працювати без ініціалізованого
+/// Firebase-застосунку. У робочому режимі використовується
+/// [FirebaseAuth.instance].
 class AuthRepository {
-  static final StreamController<User?> _controller =
-      StreamController<User?>.broadcast();
+  AuthRepository({this.auth});
 
-  AuthRepository({
-    FirebaseAuth Function()? authProvider,
-    FirebaseAnalytics Function()? analyticsProvider,
-  }) : _authProvider = authProvider ?? (() => FirebaseAuth.instance),
-       _analyticsProvider =
-           analyticsProvider ?? (() => FirebaseAnalytics.instance);
+  final FirebaseAuth? auth;
 
-  final FirebaseAuth Function() _authProvider;
-  final FirebaseAnalytics Function() _analyticsProvider;
+  FirebaseAuth get _firebaseAuth => auth ?? FirebaseAuth.instance;
 
-  FirebaseAuth get _auth => _authProvider();
-  FirebaseAnalytics get _analytics => _analyticsProvider();
+  Stream<User?> authStateChanges() => _firebaseAuth.authStateChanges();
 
-  User? get currentUser => _auth.currentUser;
+  User? get currentUser => _firebaseAuth.currentUser;
 
-  Stream<User?> userChanges() {
-    late final StreamController<User?> mergedController;
-    StreamSubscription<User?>? authSubscription;
-    StreamSubscription<User?>? controllerSubscription;
-
-    mergedController = StreamController<User?>(
-      onListen: () {
-        authSubscription = _auth.userChanges().listen(
-          mergedController.add,
-          onError: mergedController.addError,
-        );
-        controllerSubscription = _controller.stream.listen(
-          mergedController.add,
-          onError: mergedController.addError,
-        );
-      },
-      onCancel: () async {
-        await authSubscription?.cancel();
-        await controllerSubscription?.cancel();
-      },
+  Future<void> signIn({required String email, required String password}) async {
+    await _firebaseAuth.signInWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
     );
-    return mergedController.stream;
-  }
-
-  Future<void> updateDisplayName({
-    required String firstName,
-    required String lastName,
-  }) async {
-    final user = _auth.currentUser;
-    if (user == null) {
-      throw FirebaseAuthException(code: 'no-current-user');
-    }
-    await user.updateDisplayName('$firstName $lastName'.trim());
-    await user.reload();
-    _controller.add(_auth.currentUser);
-  }
-
-  Future<void> updatePhotoUrl(String? url) async {
-    final user = _auth.currentUser;
-    if (user == null) {
-      throw FirebaseAuthException(code: 'no-current-user');
-    }
-    // Оновлюємо профіль у Firebase Auth
-    await user.updateProfile(photoURL: url);
-    // Перезавантажуємо дані користувача з сервера
-    await user.reload();
-    _controller.add(_auth.currentUser);
   }
 
   Future<void> signUp({
-    required String email,
-    required String password,
     required String firstName,
     required String lastName,
+    required String email,
+    required String password,
   }) async {
-    final credential = await _auth.createUserWithEmailAndPassword(
+    final credential = await _firebaseAuth.createUserWithEmailAndPassword(
       email: email.trim(),
       password: password,
     );
-    final user = credential.user;
-    if (user != null) {
-      await user.updateDisplayName('$firstName $lastName'.trim());
-      await user.reload();
+    final user = credential.user ?? _firebaseAuth.currentUser;
+    if (user == null) throw const AuthException('no-current-user');
+
+    final displayName = _composeName(firstName, lastName);
+    if (displayName.isNotEmpty) await user.updateDisplayName(displayName);
+  }
+
+  Future<void> sendPasswordResetEmail({required String email}) {
+    return _firebaseAuth.sendPasswordResetEmail(email: email.trim());
+  }
+
+  Future<void> updateProfile({
+    required String firstName,
+    required String lastName,
+    required String email,
+  }) async {
+    final user = _requireCurrentUser();
+
+    final displayName = _composeName(firstName, lastName);
+    if (displayName.isNotEmpty && displayName != user.displayName) {
+      await user.updateDisplayName(displayName);
     }
-    try {
-      await _analytics.logSignUp(signUpMethod: 'email');
-    } catch (_) {}
+
+    final normalizedEmail = email.trim();
+    final currentEmail = user.email?.trim() ?? '';
+    if (normalizedEmail.isNotEmpty &&
+        normalizedEmail.toLowerCase() != currentEmail.toLowerCase()) {
+      // Firebase надсилає лист для підтвердження зміни адреси.
+      await user.verifyBeforeUpdateEmail(normalizedEmail);
+    }
   }
 
-  Future<void> signIn({required String email, required String password}) async {
-    await _auth.signInWithEmailAndPassword(
-      email: email.trim(),
-      password: password,
+  Future<void> updatePhotoUrl(String? url) async {
+    final user = _requireCurrentUser();
+    final trimmed = url?.trim();
+    await user.updatePhotoURL(
+      trimmed == null || trimmed.isEmpty ? null : trimmed,
     );
-    try {
-      await _analytics.logLogin(loginMethod: 'email');
-    } catch (_) {}
-  }
-
-  Future<void> signOut() => _auth.signOut();
-
-  Future<void> sendPasswordResetEmail({required String email}) async {
-    await _auth.sendPasswordResetEmail(email: email.trim());
   }
 
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
   }) async {
-    final user = _auth.currentUser;
-    if (user == null) {
-      throw FirebaseAuthException(code: 'no-current-user');
-    }
+    final user = _requireCurrentUser();
     final email = user.email;
     if (email == null || email.isEmpty) {
-      throw FirebaseAuthException(code: 'email-not-available');
+      throw const AuthException('email-not-available');
     }
 
     final credential = EmailAuthProvider.credential(
@@ -126,5 +100,20 @@ class AuthRepository {
     );
     await user.reauthenticateWithCredential(credential);
     await user.updatePassword(newPassword);
+  }
+
+  Future<void> signOut() => _firebaseAuth.signOut();
+
+  User _requireCurrentUser() {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) throw const AuthException('no-current-user');
+    return user;
+  }
+
+  static String _composeName(String firstName, String lastName) {
+    return [
+      firstName.trim(),
+      lastName.trim(),
+    ].where((part) => part.isNotEmpty).join(' ');
   }
 }

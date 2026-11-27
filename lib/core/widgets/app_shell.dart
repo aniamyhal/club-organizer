@@ -1,14 +1,14 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import '../theme/app_colors.dart';
-import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/data/user_display.dart';
+import '../../features/auth/providers/auth_provider.dart';
 import 'user_avatar.dart';
 
 class AppShell extends StatelessWidget {
-  AppShell({required this.state, required this.child, super.key});
+  const AppShell({required this.state, required this.child, super.key});
 
   final GoRouterState state;
   final Widget child;
@@ -38,9 +38,6 @@ class AppShell extends StatelessWidget {
     'листопада',
     'грудня',
   ];
-  final _authRepository = AuthRepository();
-  late final Stream<User?> _userChanges = _authRepository.userChanges();
-
   String _title(UserDisplay display) => switch (activeRoute) {
     '/home' =>
       display.firstName.isEmpty ? 'Вітаємо!' : 'Вітаємо, ${display.firstName}!',
@@ -98,58 +95,49 @@ class AppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<User?>(
-      stream: _userChanges,
-      initialData: _authRepository.currentUser,
-      builder: (context, snapshot) {
-        final user = snapshot.connectionState == ConnectionState.waiting
-            ? snapshot.data ?? _authRepository.currentUser
-            : snapshot.data;
-        final display = UserDisplay.fromUser(user);
-        final compact = MediaQuery.sizeOf(context).width < 700;
-        final content = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    final display = context.watch<AuthProvider>().display;
+    final compact = MediaQuery.sizeOf(context).width < 700;
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _PageHeader(
+          title: _title(display),
+          subtitle: _subtitle,
+          initials: display.initials,
+          photoUrl: display.photoUrl,
+        ),
+        Expanded(child: child),
+      ],
+    );
+    return Scaffold(
+      body: SafeArea(
+        child: Row(
           children: [
-            _PageHeader(
-              title: _title(display),
-              subtitle: _subtitle,
-              initials: display.initials,
-              photoUrl: display.photoUrl,
-            ),
-            Expanded(child: child),
+            if (!compact)
+              _SideNavigation(
+                activeRoute: activeRoute,
+                onSelect: (route) => _navigate(context, route),
+              ),
+            Expanded(child: content),
           ],
-        );
-        return Scaffold(
-          body: SafeArea(
-            child: Row(
-              children: [
-                if (!compact)
-                  _SideNavigation(
-                    activeRoute: activeRoute,
-                    onSelect: (route) => _navigate(context, route),
-                  ),
-                Expanded(child: content),
-              ],
-            ),
-          ),
-          bottomNavigationBar: compact
-              ? NavigationBar(
-                  selectedIndex: _routes
-                      .indexOf(activeRoute)
-                      .clamp(0, _routes.length - 1),
-                  onDestinationSelected: (index) =>
-                      _navigate(context, _routes[index]),
-                  destinations: List.generate(
-                    _routes.length,
-                    (index) => NavigationDestination(
-                      icon: Icon(_icons[index]),
-                      label: _labels[index],
-                    ),
-                  ),
-                )
-              : null,
-        );
-      },
+        ),
+      ),
+      bottomNavigationBar: compact
+          ? NavigationBar(
+              selectedIndex: _routes
+                  .indexOf(activeRoute)
+                  .clamp(0, _routes.length - 1),
+              onDestinationSelected: (index) =>
+                  _navigate(context, _routes[index]),
+              destinations: List.generate(
+                _routes.length,
+                (index) => NavigationDestination(
+                  icon: Icon(_icons[index]),
+                  label: _labels[index],
+                ),
+              ),
+            )
+          : null,
     );
   }
 }

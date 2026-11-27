@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_text_field.dart';
@@ -7,7 +8,7 @@ import '../../core/widgets/auth_background.dart';
 import '../../core/widgets/auth_heading.dart';
 import '../../core/widgets/primary_button.dart';
 import 'auth_form_utils.dart';
-import 'data/auth_repository.dart';
+import 'providers/auth_provider.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -23,8 +24,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
-  final _authRepository = AuthRepository();
-  bool _isLoading = false;
+  AutovalidateMode _autovalidateMode = AutovalidateMode.disabled;
 
   @override
   void dispose() {
@@ -37,32 +37,38 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _signUp() async {
-    if (_isLoading) return;
+    final auth = context.read<AuthProvider>();
+    if (auth.isLoading) return;
+    setState(() => _autovalidateMode = AutovalidateMode.onUserInteraction);
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _isLoading = true);
-    try {
-      await _authRepository.signUp(
-        email: _emailController.text,
-        password: _passwordController.text,
-        firstName: _firstNameController.text.trim(),
-        lastName: _lastNameController.text.trim(),
-      );
-      if (mounted) context.go('/home');
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(authErrorMessage(error))));
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+
+    final success = await auth.register(
+      firstName: _firstNameController.text.trim(),
+      lastName: _lastNameController.text.trim(),
+      email: _emailController.text,
+      password: _passwordController.text,
+    );
+    if (!mounted) return;
+    if (success) {
+      context.go('/home');
+      return;
     }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(auth.errorMessage ?? _fallbackMessage)),
+    );
   }
+
+  static const _fallbackMessage = 'Не вдалося виконати дію. Спробуйте ще раз';
 
   @override
   Widget build(BuildContext context) {
+    final isLoading = context.watch<AuthProvider>().isLoading;
+
     return AuthBackground(
       maxWidth: 480,
       child: Form(
         key: _formKey,
+        autovalidateMode: _autovalidateMode,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -78,13 +84,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   label: "Ім'я",
                   controller: _firstNameController,
                   validator: _requiredValidator("Введіть ім'я"),
-                  enabled: !_isLoading,
+                  enabled: !isLoading,
                 );
                 final lastName = AppTextField(
                   label: 'Прізвище',
                   controller: _lastNameController,
                   validator: _requiredValidator('Введіть прізвище'),
-                  enabled: !_isLoading,
+                  enabled: !isLoading,
                 );
                 return constraints.maxWidth < 360
                     ? Column(
@@ -109,7 +115,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               keyboardType: TextInputType.emailAddress,
               controller: _emailController,
               validator: validateEmail,
-              enabled: !_isLoading,
+              enabled: !isLoading,
             ),
             const SizedBox(height: 16),
             AppTextField(
@@ -118,7 +124,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               helperText: 'Щонайменше 8 символів, літери та цифри',
               controller: _passwordController,
               validator: validatePassword,
-              enabled: !_isLoading,
+              enabled: !isLoading,
             ),
             const SizedBox(height: 16),
             AppTextField(
@@ -128,13 +134,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
               validator: (value) => value != _passwordController.text
                   ? 'Паролі не збігаються'
                   : null,
-              enabled: !_isLoading,
+              enabled: !isLoading,
             ),
             const SizedBox(height: 24),
             PrimaryButton(
               label: 'Зареєструватися',
               onPressed: _signUp,
-              isLoading: _isLoading,
+              isLoading: isLoading,
             ),
             const SizedBox(height: 16),
             Wrap(
@@ -143,7 +149,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               children: [
                 const Text('Вже є обліковий запис? '),
                 TextButton(
-                  onPressed: _isLoading ? null : () => context.go('/login'),
+                  onPressed: isLoading ? null : () => context.go('/login'),
                   style: TextButton.styleFrom(
                     foregroundColor: AppColors.primary,
                   ),

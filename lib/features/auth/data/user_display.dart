@@ -18,43 +18,77 @@ class UserDisplay {
   final String? photoUrl;
 
   factory UserDisplay.fromUser(User? user) {
-    final displayName = user?.displayName?.trim() ?? '';
-    final email = user?.email?.trim() ?? '';
-    final photoUrl = user?.photoURL;
-
-    if (displayName.isEmpty) {
-      final emailName = email.split('@').first;
-      return UserDisplay(
+    if (user == null) {
+      return const UserDisplay(
         firstName: '',
         lastName: '',
-        fullName: emailName,
-        initials: _initialsForEmailName(emailName),
-        email: email,
-        photoUrl: photoUrl,
+        fullName: '',
+        initials: '',
+        email: '',
+        photoUrl: null,
       );
     }
 
-    final firstSpace = displayName.indexOf(' ');
-    final firstName = firstSpace == -1
-        ? displayName
-        : displayName.substring(0, firstSpace);
-    final lastName = firstSpace == -1
-        ? ''
-        : displayName.substring(firstSpace + 1).trim();
-    final fullName = lastName.isEmpty ? firstName : '$firstName $lastName';
-    final initials = [firstName, lastName]
+    final nameParts = (user.displayName ?? '')
+        .trim()
+        .split(RegExp(r'\s+'))
         .where((part) => part.isNotEmpty)
-        .map((part) => part[0].toUpperCase())
-        .join();
+        .toList();
+    final firstName = nameParts.isEmpty ? '' : nameParts.first;
+    final lastName = nameParts.length > 1 ? nameParts.sublist(1).join(' ') : '';
+    final email = (user.email ?? '').trim();
+    final emailName = email.split('@').first;
+    final composedName = [
+      firstName,
+      lastName,
+    ].where((part) => part.isNotEmpty).join(' ');
+    final fullName = composedName.isEmpty ? emailName : composedName;
 
     return UserDisplay(
       firstName: firstName,
       lastName: lastName,
       fullName: fullName,
-      initials: initials,
+      initials: _initials(
+        firstName: firstName,
+        lastName: lastName,
+        emailName: emailName,
+      ),
       email: email,
-      photoUrl: photoUrl,
+      photoUrl: user.photoURL,
     );
+  }
+
+  UserDisplay copyWith({
+    String? firstName,
+    String? lastName,
+    String? fullName,
+    String? initials,
+    String? email,
+    String? photoUrl,
+    bool clearPhoto = false,
+  }) {
+    return UserDisplay(
+      firstName: firstName ?? this.firstName,
+      lastName: lastName ?? this.lastName,
+      fullName: fullName ?? this.fullName,
+      initials: initials ?? this.initials,
+      email: email ?? this.email,
+      photoUrl: clearPhoto ? null : (photoUrl ?? this.photoUrl),
+    );
+  }
+
+  static String _initials({
+    required String firstName,
+    required String lastName,
+    required String emailName,
+  }) {
+    if (firstName.isEmpty && lastName.isEmpty) {
+      return _initialsForEmailName(emailName);
+    }
+    return [firstName, lastName]
+        .where((part) => part.isNotEmpty)
+        .map((part) => part[0].toUpperCase())
+        .join();
   }
 
   static String _initialsForEmailName(String emailName) {

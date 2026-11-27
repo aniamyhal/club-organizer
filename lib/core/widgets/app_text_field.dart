@@ -9,6 +9,7 @@ class AppTextField extends StatefulWidget {
     this.showVisibilityToggle = true,
     this.helperText,
     this.helperStyle,
+    this.hintText,
     this.initialValue,
     this.keyboardType,
     this.controller,
@@ -18,6 +19,10 @@ class AppTextField extends StatefulWidget {
     this.suffixIcon,
     this.onChanged,
     this.autovalidateMode,
+    this.minLines,
+    this.errorMaxLines,
+    this.onTap,
+    this.maxLines = 1,
   });
 
   final String label;
@@ -26,6 +31,7 @@ class AppTextField extends StatefulWidget {
   final bool showVisibilityToggle;
   final String? helperText;
   final TextStyle? helperStyle;
+  final String? hintText;
   final String? initialValue;
   final TextInputType? keyboardType;
   final TextEditingController? controller;
@@ -35,6 +41,10 @@ class AppTextField extends StatefulWidget {
   final Widget? suffixIcon;
   final ValueChanged<String>? onChanged;
   final AutovalidateMode? autovalidateMode;
+  final int? minLines;
+  final int? errorMaxLines;
+  final GestureTapCallback? onTap;
+  final int? maxLines;
 
   @override
   State<AppTextField> createState() => _AppTextFieldState();
@@ -53,12 +63,17 @@ class _AppTextFieldState extends State<AppTextField> {
       enabled: widget.enabled,
       readOnly: widget.readOnly,
       onChanged: widget.onChanged,
+      onTap: widget.onTap,
+      maxLines: widget.maxLines,
+      minLines: widget.minLines,
       autovalidateMode: widget.autovalidateMode,
       validator: widget.validator,
       decoration: InputDecoration(
         labelText: widget.label,
+        hintText: widget.hintText,
         helperText: widget.helperText,
         helperStyle: widget.helperStyle,
+        errorMaxLines: widget.errorMaxLines ?? 2,
         suffixIcon: widget.isPassword && widget.showVisibilityToggle
             ? IconButton(
                 tooltip: _obscureText ? 'Показати пароль' : 'Сховати пароль',

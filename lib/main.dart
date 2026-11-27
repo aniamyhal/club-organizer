@@ -1,12 +1,10 @@
-import 'package:firebase_analytics/firebase_analytics.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'app.dart';
 import 'core/router/app_router.dart';
-import 'core/router/auth_refresh_notifier.dart';
+import 'features/auth/providers/auth_provider.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -19,18 +17,15 @@ Future<void> main() async {
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
       );
-      await FirebaseAuth.instance.authStateChanges().first;
+
+      final authProvider = AuthProvider();
+      await authProvider.initialize();
 
       final router = createAppRouter(
-        isLoggedIn: () => FirebaseAuth.instance.currentUser != null,
-        refreshListenable: AuthRefreshNotifier(
-          FirebaseAuth.instance.authStateChanges(),
-        ),
-        observers: [
-          FirebaseAnalyticsObserver(analytics: FirebaseAnalytics.instance),
-        ],
+        isLoggedIn: () => authProvider.isAuthenticated,
+        refreshListenable: authProvider,
       );
-      runApp(ClubOrganizerApp(router: router));
+      runApp(ClubOrganizerApp(router: router, authProvider: authProvider));
     },
   );
 }

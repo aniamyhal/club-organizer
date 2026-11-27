@@ -3,11 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 
 class AuthBackground extends StatelessWidget {
-  const AuthBackground({
-    required this.child,
-    super.key,
-    this.maxWidth = 400,
-  });
+  const AuthBackground({required this.child, super.key, this.maxWidth = 400});
 
   final Widget child;
   final double maxWidth;
@@ -17,22 +13,16 @@ class AuthBackground extends StatelessWidget {
     return Scaffold(
       body: Stack(
         children: [
-          Positioned(
-            top: -125,
-            left: -110,
-            child: _Circle(size: 330),
-          ),
-          Positioned(
-            right: -125,
-            bottom: -145,
-            child: _Circle(size: 390),
-          ),
+          Positioned(top: -125, left: -110, child: _Circle(size: 330)),
+          Positioned(right: -125, bottom: -145, child: _Circle(size: 390)),
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) => SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: constraints.maxHeight - 48),
+                  constraints: BoxConstraints(
+                    minHeight: constraints.maxHeight - 48,
+                  ),
                   child: Center(
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: maxWidth),

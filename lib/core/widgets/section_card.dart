@@ -7,11 +7,13 @@ class SectionCard extends StatelessWidget {
     required this.title,
     required this.child,
     super.key,
+    this.leading,
     this.trailing,
   });
 
   final String title;
   final Widget child;
+  final Widget? leading;
   final Widget? trailing;
 
   @override
@@ -28,8 +30,15 @@ class SectionCard extends StatelessWidget {
         children: [
           Row(
             children: [
+              if (leading != null) ...[leading!, const SizedBox(width: 10)],
               Expanded(
-                child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
               ?trailing,
             ],

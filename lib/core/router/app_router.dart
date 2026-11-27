@@ -6,8 +6,11 @@ import '../../features/auth/forgot_password_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/register_screen.dart';
 import '../../features/home/home_screen.dart';
-import '../../features/placeholder/placeholder_screen.dart';
+import '../../features/materials/materials_screen.dart';
+import '../../features/members/members_screen.dart';
 import '../../features/profile/profile_screen.dart';
+import '../../features/schedule/schedule_screen.dart';
+import '../../features/tasks/tasks_screen.dart';
 
 GoRouter createAppRouter({
   required bool Function() isLoggedIn,
@@ -63,10 +66,7 @@ GoRouter createAppRouter({
             pageBuilder: (context, state) => NoTransitionPage<void>(
               key: state.pageKey,
               name: 'schedule',
-              child: const PlaceholderScreen(
-                title: 'Розклад',
-                subtitle: 'Плануйте зустрічі та заняття гуртка.',
-              ),
+              child: const ScheduleScreen(),
             ),
           ),
           GoRoute(
@@ -75,10 +75,7 @@ GoRouter createAppRouter({
             pageBuilder: (context, state) => NoTransitionPage<void>(
               key: state.pageKey,
               name: 'members',
-              child: const PlaceholderScreen(
-                title: 'Учасники',
-                subtitle: 'Керуйте списком учасників гуртка.',
-              ),
+              child: const MembersScreen(),
             ),
           ),
           GoRoute(
@@ -87,10 +84,7 @@ GoRouter createAppRouter({
             pageBuilder: (context, state) => NoTransitionPage<void>(
               key: state.pageKey,
               name: 'tasks',
-              child: const PlaceholderScreen(
-                title: 'Завдання',
-                subtitle: 'Переглядайте завдання гуртка.',
-              ),
+              child: const TasksScreen(),
             ),
           ),
           GoRoute(
@@ -99,10 +93,7 @@ GoRouter createAppRouter({
             pageBuilder: (context, state) => NoTransitionPage<void>(
               key: state.pageKey,
               name: 'materials',
-              child: const PlaceholderScreen(
-                title: 'Матеріали',
-                subtitle: 'Зберігайте навчальні матеріали.',
-              ),
+              child: const MaterialsScreen(),
             ),
           ),
           GoRoute(

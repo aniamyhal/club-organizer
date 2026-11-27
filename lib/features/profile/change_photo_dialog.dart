@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
-import '../auth/auth_form_utils.dart';
-import '../auth/data/auth_repository.dart';
 import 'photo_url_validator.dart';
+import 'providers/profile_provider.dart';
 
 class ChangePhotoDialog extends StatefulWidget {
   const ChangePhotoDialog({super.key, this.photoUrl});
@@ -30,7 +30,6 @@ class _ChangePhotoDialogState extends State<ChangePhotoDialog> {
 
   final _formKey = GlobalKey<FormState>();
   final _urlController = TextEditingController();
-  final _authRepository = AuthRepository();
   Timer? _previewTimer;
   String? _previewUrl;
   String? _reportedPreviewUrl;
@@ -104,18 +103,25 @@ class _ChangePhotoDialogState extends State<ChangePhotoDialog> {
     setState(() => _isSaving = true);
     try {
       final newUrl = _urlController.text.trim();
-      await _authRepository.updatePhotoUrl(newUrl);
+      final profile = context.read<ProfileProvider>();
+      final success = await profile.updatePhotoUrl(newUrl);
       if (!mounted) return;
+      if (!success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              profile.errorMessage ?? 'Не вдалося оновити фото профілю',
+            ),
+          ),
+        );
+        return;
+      }
       final messenger = ScaffoldMessenger.of(context);
       // Передаємо збережений URL назад у ProfileScreen
       Navigator.pop(context, newUrl);
       messenger.showSnackBar(
         const SnackBar(content: Text('Фото профілю оновлено')),
       );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(authErrorMessage(error))));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }

@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/auth_background.dart';
 import '../../core/widgets/auth_heading.dart';
 import '../../core/widgets/primary_button.dart';
 import 'auth_form_utils.dart';
-import 'data/auth_repository.dart';
+import 'providers/auth_provider.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -18,8 +19,7 @@ class ForgotPasswordScreen extends StatefulWidget {
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
-  final _authRepository = AuthRepository();
-  bool _isLoading = false;
+  AutovalidateMode _autovalidateMode = AutovalidateMode.disabled;
 
   @override
   void dispose() {
@@ -28,30 +28,35 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _sendPasswordResetEmail() async {
-    if (_isLoading) return;
+    final auth = context.read<AuthProvider>();
+    if (auth.isLoading) return;
+    setState(() => _autovalidateMode = AutovalidateMode.onUserInteraction);
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _isLoading = true);
-    try {
-      await _authRepository.sendPasswordResetEmail(
-        email: _emailController.text,
+
+    final success = await auth.requestPasswordReset(
+      email: _emailController.text,
+    );
+    if (!mounted) return;
+    if (!success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(auth.errorMessage ?? _fallbackMessage)),
       );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Посилання надіслано')));
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(authErrorMessage(error))));
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      return;
     }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Посилання надіслано')));
   }
+
+  static const _fallbackMessage = 'Не вдалося виконати дію. Спробуйте ще раз';
 
   @override
   Widget build(BuildContext context) {
+    final isLoading = context.watch<AuthProvider>().isLoading;
+
     return AuthBackground(
       child: Form(
         key: _formKey,
+        autovalidateMode: _autovalidateMode,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -66,17 +71,17 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               keyboardType: TextInputType.emailAddress,
               controller: _emailController,
               validator: validateEmail,
-              enabled: !_isLoading,
+              enabled: !isLoading,
             ),
             const SizedBox(height: 20),
             PrimaryButton(
               label: 'Надіслати посилання',
               onPressed: _sendPasswordResetEmail,
-              isLoading: _isLoading,
+              isLoading: isLoading,
             ),
             const SizedBox(height: 16),
             TextButton.icon(
-              onPressed: _isLoading ? null : () => context.go('/login'),
+              onPressed: isLoading ? null : () => context.go('/login'),
               icon: const Icon(Icons.arrow_back),
               label: const Text('До входу'),
             ),

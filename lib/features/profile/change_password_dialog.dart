@@ -1,11 +1,10 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../auth/auth_form_utils.dart';
-import '../auth/data/auth_repository.dart';
+import 'providers/profile_provider.dart';
 
 class ChangePasswordDialog extends StatefulWidget {
   const ChangePasswordDialog({super.key});
@@ -19,7 +18,6 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
   final _currentPasswordController = TextEditingController();
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
-  final _authRepository = AuthRepository();
   bool _isLoading = false;
 
   @override
@@ -33,46 +31,25 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
   Future<void> _changePassword() async {
     if (_isLoading) return;
     if (!_formKey.currentState!.validate()) return;
+    final profile = context.read<ProfileProvider>();
     setState(() => _isLoading = true);
-    try {
-      await _authRepository.changePassword(
-        currentPassword: _currentPasswordController.text,
-        newPassword: _newPasswordController.text,
-      );
-      if (!mounted) return;
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Пароль змінено')));
-    } catch (error) {
-      if (!mounted) return;
-      final requiresRecentLogin =
-          error is FirebaseAuthException &&
-          error.code == 'requires-recent-login';
+    final success = await profile.changePassword(
+      currentPassword: _currentPasswordController.text,
+      newPassword: _newPasswordController.text,
+    );
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+    if (!success) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(authErrorMessage(error, passwordChange: true)),
-          action: requiresRecentLogin
-              ? SnackBarAction(label: 'Увійти знову', onPressed: _signInAgain)
-              : null,
+          content: Text(profile.errorMessage ?? 'Не вдалося змінити пароль'),
         ),
       );
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      return;
     }
-  }
-
-  Future<void> _signInAgain() async {
-    try {
-      await _authRepository.signOut();
-      if (!mounted) return;
-      final router = GoRouter.of(context);
-      Navigator.of(context).pop();
-      router.go('/login');
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(authErrorMessage(error))));
-    }
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.pop(context);
+    messenger.showSnackBar(const SnackBar(content: Text('Пароль змінено')));
   }
 
   @override

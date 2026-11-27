@@ -16,9 +16,9 @@ class AppTheme {
       scaffoldBackgroundColor: AppColors.scaffold,
       fontFamily: 'Roboto',
       textTheme: ThemeData.light().textTheme.apply(
-            bodyColor: AppColors.text,
-            displayColor: AppColors.text,
-          ),
+        bodyColor: AppColors.text,
+        displayColor: AppColors.text,
+      ),
       inputDecorationTheme: InputDecorationTheme(
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
         enabledBorder: OutlineInputBorder(
@@ -46,6 +46,36 @@ class AppTheme {
           minimumSize: const Size(48, 48),
           side: const BorderSide(color: AppColors.primary),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: AppColors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        headerBackgroundColor: AppColors.primaryContainer,
+        headerForegroundColor: AppColors.primary,
+        dayBackgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppColors.primary;
+          return null;
+        }),
+        dayForegroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppColors.white;
+          return null;
+        }),
+        todayBorder: const BorderSide(color: AppColors.primary),
+        todayBackgroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.selected)) return AppColors.primary;
+          return Colors.transparent;
+        }),
+        todayForegroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.selected)) return AppColors.white;
+          return AppColors.primary;
+        }),
+        cancelButtonStyle: TextButton.styleFrom(
+          foregroundColor: AppColors.primary,
+        ),
+        confirmButtonStyle: TextButton.styleFrom(
+          foregroundColor: AppColors.primary,
         ),
       ),
     );
