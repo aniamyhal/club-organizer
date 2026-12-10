@@ -1,0 +1,5 @@
+{
+  "APP_ENV": "production",
+  "APP_NAME": "Органайзер навчального гуртка",
+  "ENABLE_LOGGING": "false"
+}

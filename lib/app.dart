@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import 'core/config/app_config.dart';
 import 'core/theme/app_theme.dart';
 import 'core/storage/storage_repository.dart';
 import 'features/auth/providers/auth_provider.dart';
@@ -80,7 +81,17 @@ class ClubOrganizerApp extends StatelessWidget {
       ],
       child: MaterialApp.router(
         debugShowCheckedModeBanner: false,
-        title: 'Органайзер навчального гуртка',
+        title: AppConfig.appName,
+        builder: (context, child) {
+          if (AppConfig.isDev) {
+            return Banner(
+              message: 'DEV',
+              location: BannerLocation.topEnd,
+              child: child!,
+            );
+          }
+          return child!;
+        },
         locale: const Locale('uk'),
         supportedLocales: const [Locale('uk')],
         localizationsDelegates: const [

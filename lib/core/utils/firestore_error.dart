@@ -1,7 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+
+import '../config/app_config.dart';
 
 /// Перетворює технічні помилки Firestore у зрозумілий текст для UI.
 String firestoreErrorMessage(Object error) {
+  if (AppConfig.enableLogging) {
+    debugPrint('Firestore error: $error');
+  }
   if (error is FirebaseException) {
     return switch (error.code) {
       'permission-denied' => 'Немає доступу до даних гуртка',
