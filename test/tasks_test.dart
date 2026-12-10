@@ -9,10 +9,14 @@ import 'package:club_organizer/features/tasks/models/task_item.dart';
 import 'package:club_organizer/features/tasks/providers/tasks_provider.dart';
 import 'package:club_organizer/features/tasks/tasks_screen.dart';
 
+import 'fakes/in_memory_repositories.dart';
+
 void main() {
   group('TasksProvider', () {
     test('завантажує 6 завдань і фільтрує за статусом', () async {
-      final provider = TasksProvider();
+      final provider = TasksProvider(
+        repository: InMemoryTasksRepository(seedTasks()),
+      );
       addTearDown(provider.dispose);
 
       await provider.load();
@@ -38,7 +42,9 @@ void main() {
     });
 
     test('додає, оновлює та видаляє завдання', () async {
-      final provider = TasksProvider();
+      final provider = TasksProvider(
+        repository: InMemoryTasksRepository(seedTasks()),
+      );
       addTearDown(provider.dispose);
       await provider.load();
 
@@ -51,26 +57,28 @@ void main() {
         status: TaskStatus.todo,
       );
 
-      provider.add(task);
+      await provider.add(task);
       expect(provider.tasks, hasLength(7));
 
-      provider.update(task.copyWith(status: TaskStatus.done));
+      await provider.update(task.copyWith(status: TaskStatus.done));
       expect(
         provider.tasks.singleWhere((item) => item.id == task.id).status,
         TaskStatus.done,
       );
 
-      provider.remove(task.id);
+      await provider.remove(task.id);
       expect(provider.tasks, hasLength(6));
       expect(provider.tasks.any((item) => item.id == task.id), isFalse);
     });
 
     test('clearAssignee знімає виконавця з усіх його завдань', () async {
-      final provider = TasksProvider();
+      final provider = TasksProvider(
+        repository: InMemoryTasksRepository(seedTasks()),
+      );
       addTearDown(provider.dispose);
       await provider.load();
 
-      provider.clearAssignee('member-1');
+      await provider.clearAssignee('member-1');
 
       final task = provider.tasks.firstWhere((item) => item.id == 'task-1');
       expect(task.assigneeId, isNull);
@@ -85,8 +93,12 @@ void main() {
   testWidgets('екран завдань коректно відображається на ширині 360 px', (
     tester,
   ) async {
-    final tasks = TasksProvider();
-    final members = MembersProvider();
+    final tasks = TasksProvider(
+      repository: InMemoryTasksRepository(seedTasks()),
+    );
+    final members = MembersProvider(
+      repository: InMemoryMembersRepository(seedMembers()),
+    );
     addTearDown(tasks.dispose);
     addTearDown(members.dispose);
 
@@ -104,7 +116,7 @@ void main() {
     expect(find.text('Нове завдання'), findsOneWidget);
     expect(find.text('Виконавця не призначено'), findsOneWidget);
 
-    tasks.add(
+    await tasks.add(
       const TaskItem(
         id: 'task-long',
         title: 'Дуже довга назва завдання для перевірки перенесення рядків',
@@ -133,8 +145,12 @@ void main() {
   testWidgets('діалог завдання валідує назву та зберігає завдання', (
     tester,
   ) async {
-    final tasks = TasksProvider();
-    final members = MembersProvider();
+    final tasks = TasksProvider(
+      repository: InMemoryTasksRepository(seedTasks()),
+    );
+    final members = MembersProvider(
+      repository: InMemoryMembersRepository(seedMembers()),
+    );
     addTearDown(tasks.dispose);
     addTearDown(members.dispose);
 
@@ -173,8 +189,12 @@ void main() {
   testWidgets('видалення завдання показує діалог і повідомлення', (
     tester,
   ) async {
-    final tasks = TasksProvider();
-    final members = MembersProvider();
+    final tasks = TasksProvider(
+      repository: InMemoryTasksRepository(seedTasks()),
+    );
+    final members = MembersProvider(
+      repository: InMemoryMembersRepository(seedMembers()),
+    );
     addTearDown(tasks.dispose);
     addTearDown(members.dispose);
 
@@ -203,8 +223,12 @@ void main() {
   testWidgets('видалення учасника знімає його з виконавців завдань', (
     tester,
   ) async {
-    final tasks = TasksProvider();
-    final members = MembersProvider();
+    final tasks = TasksProvider(
+      repository: InMemoryTasksRepository(seedTasks()),
+    );
+    final members = MembersProvider(
+      repository: InMemoryMembersRepository(seedMembers()),
+    );
     addTearDown(tasks.dispose);
     addTearDown(members.dispose);
 
@@ -224,7 +248,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
 
-    tasks.load();
+    await tasks.load();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();

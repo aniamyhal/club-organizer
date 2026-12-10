@@ -1,12 +1,13 @@
-import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/app_text_field.dart';
+import '../../core/utils/file_utils.dart';
+import '../../core/utils/file_validation.dart';
 import '../../core/widgets/primary_button.dart';
-import 'photo_url_validator.dart';
 import 'providers/profile_provider.dart';
 
 class ChangePhotoDialog extends StatefulWidget {
@@ -19,92 +20,63 @@ class ChangePhotoDialog extends StatefulWidget {
 }
 
 class _ChangePhotoDialogState extends State<ChangePhotoDialog> {
-  static const _photoUrls = <String>[
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&h=300&fit=crop',
-    'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=300&h=300&fit=crop',
-    'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=300&h=300&fit=crop',
-    'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=300&h=300&fit=crop',
-    'https://images.unsplash.com/photo-1501196354995-cbb51c65aaea?w=300&h=300&fit=crop',
-    'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=300&h=300&fit=crop',
-  ];
-
-  final _formKey = GlobalKey<FormState>();
-  final _urlController = TextEditingController();
-  Timer? _previewTimer;
-  String? _previewUrl;
-  String? _reportedPreviewUrl;
-  bool _previewLoaded = false;
-  bool _previewFailed = false;
+  Uint8List? _pickedBytes;
+  String? _pickedName;
+  String? _fileError;
   bool _isSaving = false;
 
-  bool get _isUrlValid => validatePhotoUrl(_urlController.text) == null;
-  bool get _canSave => _isUrlValid && _previewLoaded && !_isSaving;
+  bool get _canSave => _pickedBytes != null && !_isSaving;
 
-  @override
-  void initState() {
-    super.initState();
-    _urlController.text = widget.photoUrl ?? '';
-    if (_isUrlValid) _queuePreview(_urlController.text);
-  }
+  Future<void> _pickFile() async {
+    if (_isSaving) return;
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        withData: true,
+        type: FileType.custom,
+        allowedExtensions: avatarAllowedExtensions,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      final bytes = file.bytes;
+      if (bytes == null) {
+        if (!mounted) return;
+        setState(() => _fileError = 'Не вдалося прочитати файл');
+        return;
+      }
 
-  @override
-  void dispose() {
-    _previewTimer?.cancel();
-    _urlController.dispose();
-    super.dispose();
-  }
-
-  void _onUrlChanged(String value) {
-    _previewTimer?.cancel();
-    _reportedPreviewUrl = null;
-    setState(() {
-      _previewUrl = null;
-      _previewLoaded = false;
-      _previewFailed = false;
-    });
-    if (validatePhotoUrl(value) == null) _queuePreview(value);
-  }
-
-  void _queuePreview(String value) {
-    _previewTimer?.cancel();
-    _previewTimer = Timer(const Duration(milliseconds: 400), () {
-      if (!mounted || value != _urlController.text) return;
+      final error = validateAvatarFile(
+        fileName: file.name,
+        sizeBytes: bytes.length,
+      );
+      if (!mounted) return;
       setState(() {
-        _previewUrl = value;
-        _previewLoaded = false;
-        _previewFailed = false;
+        if (error == null) {
+          _pickedBytes = bytes;
+          _pickedName = file.name;
+          _fileError = null;
+        } else {
+          _fileError = error;
+        }
       });
-    });
-  }
-
-  void _selectPhoto(String url) {
-    _urlController.value = TextEditingValue(
-      text: url,
-      selection: TextSelection.collapsed(offset: url.length),
-    );
-    _onUrlChanged(url);
-  }
-
-  void _reportPreviewResult(String url, {required bool loaded}) {
-    if (_reportedPreviewUrl == url) return;
-    _reportedPreviewUrl = url;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _previewUrl != url) return;
-      setState(() {
-        _previewLoaded = loaded;
-        _previewFailed = !loaded;
-      });
-    });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _fileError = 'Не вдалося відкрити вибір файлу');
+    }
   }
 
   Future<void> _savePhoto() async {
-    if (_isSaving) return;
-    if (!_formKey.currentState!.validate() || !_previewLoaded) return;
+    final bytes = _pickedBytes;
+    final name = _pickedName;
+    if (_isSaving || bytes == null || name == null) return;
+
     setState(() => _isSaving = true);
     try {
-      final newUrl = _urlController.text.trim();
       final profile = context.read<ProfileProvider>();
-      final success = await profile.updatePhotoUrl(newUrl);
+      final success = await profile.uploadAvatar(
+        bytes: bytes,
+        fileName: name,
+        contentType: contentTypeForExtension(fileExtension(name)),
+      );
       if (!mounted) return;
       if (!success) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -116,9 +88,10 @@ class _ChangePhotoDialogState extends State<ChangePhotoDialog> {
         );
         return;
       }
+
+      final url = profile.display.photoUrl;
       final messenger = ScaffoldMessenger.of(context);
-      // Передаємо збережений URL назад у ProfileScreen
-      Navigator.pop(context, newUrl);
+      Navigator.pop(context, url);
       messenger.showSnackBar(
         const SnackBar(content: Text('Фото профілю оновлено')),
       );
@@ -128,66 +101,28 @@ class _ChangePhotoDialogState extends State<ChangePhotoDialog> {
   }
 
   Widget _buildPreview() {
-    final url = _previewUrl;
-    if (!_isUrlValid || url == null) {
-      return _previewPlaceholder();
+    final bytes = _pickedBytes;
+    if (bytes != null) {
+      return ClipOval(
+        child: Image.memory(bytes, width: 96, height: 96, fit: BoxFit.cover),
+      );
     }
-    if (_previewFailed) {
-      return Container(
-        width: 96,
-        height: 96,
-        decoration: const BoxDecoration(
-          color: AppColors.rail,
-          shape: BoxShape.circle,
-        ),
-        alignment: Alignment.center,
-        child: const Padding(
-          padding: EdgeInsets.all(8),
-          child: Text(
-            'Не вдалося завантажити зображення',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 10, color: AppColors.muted),
-          ),
+
+    final currentUrl = widget.photoUrl?.trim();
+    if (currentUrl != null && currentUrl.isNotEmpty) {
+      return ClipOval(
+        child: Image.network(
+          currentUrl,
+          width: 96,
+          height: 96,
+          fit: BoxFit.cover,
+          webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+          errorBuilder: (context, error, stackTrace) => _previewPlaceholder(),
         ),
       );
     }
-    return ClipOval(
-      child: Image.network(
-        url,
-        width: 96,
-        height: 96,
-        fit: BoxFit.cover,
-        webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-        loadingBuilder: (context, child, progress) {
-          if (progress == null) {
-            _reportPreviewResult(url, loaded: true);
-            return child;
-          }
-          return SizedBox(
-            width: 96,
-            height: 96,
-            child: Center(
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: AppColors.primary,
-                  value: progress.expectedTotalBytes == null
-                      ? null
-                      : progress.cumulativeBytesLoaded /
-                            progress.expectedTotalBytes!,
-                ),
-              ),
-            ),
-          );
-        },
-        errorBuilder: (context, error, stackTrace) {
-          _reportPreviewResult(url, loaded: false);
-          return const SizedBox(width: 96, height: 96);
-        },
-      ),
-    );
+
+    return _previewPlaceholder();
   }
 
   Widget _previewPlaceholder() {
@@ -205,12 +140,15 @@ class _ChangePhotoDialogState extends State<ChangePhotoDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final bytes = _pickedBytes;
+    final name = _pickedName;
+
     return PopScope(
       canPop: !_isSaving,
       child: AlertDialog(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        constraints: const BoxConstraints(maxWidth: 520),
+        constraints: const BoxConstraints(maxWidth: 480),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         titlePadding: const EdgeInsets.fromLTRB(24, 24, 16, 0),
         contentPadding: const EdgeInsets.all(24),
@@ -232,50 +170,55 @@ class _ChangePhotoDialogState extends State<ChangePhotoDialog> {
           ],
         ),
         content: SizedBox(
-          width: 520,
-          child: SingleChildScrollView(
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Оберіть зображення',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      for (final url in _photoUrls)
-                        _PhotoThumbnail(
-                          url: url,
-                          selected: _urlController.text == url,
-                          onTap: _isSaving ? null : () => _selectPhoto(url),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  AppTextField(
-                    label: 'Або вставте посилання на зображення',
-                    controller: _urlController,
-                    enabled: !_isSaving,
-                    validator: validatePhotoUrl,
-                    onChanged: _onUrlChanged,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                  ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Попередній перегляд',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 12),
-                  Center(child: _buildPreview()),
-                ],
+          width: 480,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Center(child: _buildPreview()),
+              const SizedBox(height: 20),
+              const Text(
+                'Оберіть зображення PNG або JPG розміром до 5 МБ.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.muted),
               ),
-            ),
+              if (bytes != null && name != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  '$name · ${formatFileSize(bytes.length)}',
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+              if (_fileError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _fileError!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.danger, fontSize: 12),
+                ),
+              ],
+              if (_isSaving) ...[
+                const SizedBox(height: 16),
+                const LinearProgressIndicator(minHeight: 4),
+                const SizedBox(height: 8),
+                const Text(
+                  'Завантаження фото…',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.muted, fontSize: 12),
+                ),
+              ],
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: _isSaving ? null : _pickFile,
+                icon: const Icon(Icons.upload_file_outlined),
+                label: Text(
+                  bytes == null ? 'Обрати файл' : 'Обрати інший файл',
+                ),
+              ),
+            ],
           ),
         ),
         actions: [
@@ -294,54 +237,6 @@ class _ChangePhotoDialogState extends State<ChangePhotoDialog> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _PhotoThumbnail extends StatelessWidget {
-  const _PhotoThumbnail({
-    required this.url,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String url;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      customBorder: const CircleBorder(),
-      onTap: onTap,
-      child: Container(
-        width: 64,
-        height: 64,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: selected ? AppColors.primary : Colors.transparent,
-            width: 2,
-          ),
-        ),
-        child: ClipOval(
-          child: Image.network(
-            url,
-            fit: BoxFit.cover,
-            webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-            errorBuilder: (context, error, stackTrace) => Container(
-              color: AppColors.rail,
-              alignment: Alignment.center,
-              child: const Icon(
-                Icons.image_not_supported_outlined,
-                size: 20,
-                color: AppColors.muted,
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

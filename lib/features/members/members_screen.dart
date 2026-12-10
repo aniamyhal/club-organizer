@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_text_field.dart';
+import '../../core/widgets/error_state.dart';
 import '../../core/widgets/page_body.dart';
 import 'member_form_dialog.dart';
 import 'models/member.dart';
@@ -81,10 +82,25 @@ class _MembersScreenState extends State<MembersScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    context.read<TasksProvider>().clearAssignee(member.id);
-    context.read<MembersProvider>().remove(member.id);
+    final membersProvider = context.read<MembersProvider>();
+    final tasksProvider = context.read<TasksProvider>();
+    final success = await membersProvider.remove(member.id);
+    if (!mounted) return;
+    if (success) {
+      tasksProvider.clearAssigneeLocally(member.id);
+    }
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Учасника видалено')));
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            success
+                ? 'Учасника видалено'
+                : membersProvider.errorMessage ??
+                      'Не вдалося видалити учасника',
+          ),
+        ),
+      );
   }
 
   @override
@@ -135,6 +151,12 @@ class _MembersScreenState extends State<MembersScreen> {
                     return const Padding(
                       padding: EdgeInsets.symmetric(vertical: 64),
                       child: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  if (provider.errorMessage != null) {
+                    return ErrorState(
+                      message: provider.errorMessage!,
+                      onRetry: () => provider.load(force: true),
                     );
                   }
                   if (provider.members.isEmpty) {

@@ -1,15 +1,30 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../core/utils/firestore_error.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../data/members_repository.dart';
 import '../models/member.dart';
 
 class MembersProvider extends ChangeNotifier {
+  MembersProvider({required this.repository, this.auth}) {
+    _wasAuthenticated = auth?.isAuthenticated ?? true;
+    auth?.addListener(_handleAuthChanged);
+  }
+
+  final MembersRepository repository;
+  final AuthProvider? auth;
+
   List<Member> _members = [];
   bool isLoading = false;
+  bool isSaving = false;
   bool _isLoaded = false;
+  bool _wasAuthenticated = true;
+  String? _errorMessage;
   String searchQuery = '';
 
   List<Member> get members => List.unmodifiable(_members);
   bool get isLoaded => _isLoaded;
+  String? get errorMessage => _errorMessage;
 
   List<Member> get visibleItems {
     final query = searchQuery.trim().toLowerCase();
@@ -28,65 +43,26 @@ class MembersProvider extends ChangeNotifier {
     return items;
   }
 
-  Future<void> load() async {
-    if (_isLoaded || isLoading) return;
+  Future<void> load({bool force = false}) async {
+    if (isLoading) return;
+    if (_isLoaded && !force) return;
+    if (auth?.isAuthenticated == false) {
+      clear();
+      return;
+    }
+
     isLoading = true;
+    _errorMessage = null;
     notifyListeners();
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    _members = const [
-      Member(
-        id: 'member-1',
-        firstName: 'Марія',
-        lastName: 'Коваль',
-        email: 'maria.koval@example.com',
-        phone: '+380 67 321 45 67',
-      ),
-      Member(
-        id: 'member-2',
-        firstName: 'Олексій',
-        lastName: 'Бойко',
-        email: 'oleksii.boiko@example.com',
-        phone: '+380 50 234 56 78',
-      ),
-      Member(
-        id: 'member-3',
-        firstName: 'Ірина',
-        lastName: 'Лисенко',
-        email: 'iryna.lysenko@example.com',
-        phone: '+380 63 456 78 90',
-      ),
-      Member(
-        id: 'member-4',
-        firstName: 'Данило',
-        lastName: 'Шевчук',
-        email: 'danylo.shevchuk@example.com',
-        phone: '+380 93 567 89 01',
-      ),
-      Member(
-        id: 'member-5',
-        firstName: 'Наталія',
-        lastName: 'Савчук',
-        email: 'nataliia.savchuk@example.com',
-        phone: '+380 97 678 90 12',
-      ),
-      Member(
-        id: 'member-6',
-        firstName: 'Андрій',
-        lastName: 'Петренко',
-        email: 'andrii.petrenko@example.com',
-        phone: '+380 66 789 01 23',
-      ),
-      Member(
-        id: 'member-7',
-        firstName: 'Юлія',
-        lastName: 'Ткаченко',
-        email: 'yuliia.tkachenko@example.com',
-        phone: '+380 99 890 12 34',
-      ),
-    ];
-    _isLoaded = true;
-    isLoading = false;
-    notifyListeners();
+    try {
+      _members = await repository.getAll();
+      _isLoaded = true;
+    } catch (error) {
+      _errorMessage = firestoreErrorMessage(error);
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
   }
 
   void setSearchQuery(String query) {
@@ -94,24 +70,43 @@ class MembersProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void add(Member member) {
-    _members = [..._members, member];
+  Future<bool> add(Member member) async {
+    if (isSaving) return false;
+    isSaving = true;
+    _errorMessage = null;
     notifyListeners();
+    try {
+      final created = await repository.add(member);
+      _members = [..._members, created];
+      return true;
+    } catch (error) {
+      _errorMessage = _message(error);
+      return false;
+    } finally {
+      isSaving = false;
+      notifyListeners();
+    }
   }
 
-  void update(Member member) {
-    _members = [
-      for (final item in _members)
-        if (item.id == member.id) member else item,
-    ];
-    notifyListeners();
+  Future<bool> update(Member member) {
+    return _run(() async {
+      await repository.update(member);
+      _members = [
+        for (final item in _members)
+          if (item.id == member.id) member else item,
+      ];
+    });
   }
 
-  void remove(String id) {
-    _members = _members.where((member) => member.id != id).toList();
-    notifyListeners();
+  Future<bool> remove(String id) {
+    return _run(() async {
+      await repository.delete(id);
+      _members = _members.where((member) => member.id != id).toList();
+    });
   }
 
+  /// Локальна перевірка для валідатора форми. Остаточну перевірку
+  /// унікальності виконує репозиторій перед записом.
   bool isEmailTaken(String email, {String? excludeId}) {
     final normalizedEmail = email.trim().toLowerCase();
     return _members.any(
@@ -119,5 +114,57 @@ class MembersProvider extends ChangeNotifier {
           member.id != excludeId &&
           member.email.trim().toLowerCase() == normalizedEmail,
     );
+  }
+
+  /// Очищає дані після виходу з облікового запису (FR-06).
+  void clear() {
+    _members = [];
+    _isLoaded = false;
+    isLoading = false;
+    isSaving = false;
+    _errorMessage = null;
+    searchQuery = '';
+    notifyListeners();
+  }
+
+  void _handleAuthChanged() {
+    final signedIn = auth?.isAuthenticated ?? false;
+    if (signedIn && !_wasAuthenticated) {
+      _wasAuthenticated = true;
+      load(force: true);
+    } else if (!signedIn && _wasAuthenticated) {
+      _wasAuthenticated = false;
+      clear();
+    }
+  }
+
+  String _message(Object error) {
+    if (error is DuplicateEmailException) {
+      return 'Учасник із такою поштою вже існує';
+    }
+    return firestoreErrorMessage(error);
+  }
+
+  Future<bool> _run(Future<void> Function() action) async {
+    if (isSaving) return false;
+    isSaving = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      _errorMessage = _message(error);
+      return false;
+    } finally {
+      isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    auth?.removeListener(_handleAuthChanged);
+    super.dispose();
   }
 }

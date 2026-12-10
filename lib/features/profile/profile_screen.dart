@@ -1,8 +1,6 @@
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_text_field.dart';
@@ -70,7 +68,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final profile = context.read<ProfileProvider>();
     setState(() => _isDeletingPhoto = true);
     try {
-      final success = await profile.updatePhotoUrl(null);
+      final success = await profile.removeAvatar();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -324,6 +322,7 @@ class _ProfileDetailsState extends State<_ProfileDetails> {
   late String _syncedFirstName;
   late String _syncedLastName;
   late String _syncedEmail;
+  late String _syncedPhone;
 
   @override
   void initState() {
@@ -340,15 +339,18 @@ class _ProfileDetailsState extends State<_ProfileDetails> {
   bool get _isPristine =>
       _firstNameController.text == _syncedFirstName &&
       _lastNameController.text == _syncedLastName &&
-      _emailController.text == _syncedEmail;
+      _emailController.text == _syncedEmail &&
+      _phoneController.text == _syncedPhone;
 
   void _syncFields(UserDisplay display) {
     _firstNameController.text = display.firstName;
     _lastNameController.text = display.lastName;
     _emailController.text = display.email;
+    _phoneController.text = display.phone;
     _syncedFirstName = display.firstName;
     _syncedLastName = display.lastName;
     _syncedEmail = display.email;
+    _syncedPhone = display.phone;
   }
 
   Future<void> _saveChanges() async {
@@ -361,6 +363,7 @@ class _ProfileDetailsState extends State<_ProfileDetails> {
       firstName: _firstNameController.text.trim(),
       lastName: _lastNameController.text.trim(),
       email: _emailController.text.trim(),
+      phone: _phoneController.text.trim(),
     );
     if (!mounted) return;
     if (!success) {
@@ -375,6 +378,7 @@ class _ProfileDetailsState extends State<_ProfileDetails> {
       _syncedFirstName = _firstNameController.text.trim();
       _syncedLastName = _lastNameController.text.trim();
       _syncedEmail = _emailController.text.trim();
+      _syncedPhone = _phoneController.text.trim();
     });
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Зміни збережено')));
@@ -536,20 +540,6 @@ class _ProfileDetailsState extends State<_ProfileDetails> {
             ),
           ),
         ),
-        if (kDebugMode) ...[
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ElevatedButton(
-              onPressed: () async {
-                await Sentry.captureException(
-                  Exception('Тестовий виняток Sentry.io'),
-                );
-              },
-              child: const Text('Тест Sentry.io'),
-            ),
-          ),
-        ],
       ],
     );
   }

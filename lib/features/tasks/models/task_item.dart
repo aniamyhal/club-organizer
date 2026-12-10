@@ -25,6 +25,36 @@ class TaskItem {
   final String? assigneeName;
   final TaskStatus status;
 
+  /// Дані документа без `id`. Статус зберігається як `todo/inProgress/done`.
+  Map<String, dynamic> toMap() {
+    return {
+      'title': title.trim(),
+      'description': description.trim(),
+      'assigneeId': assigneeId,
+      'assigneeName': assigneeName,
+      'status': status.name,
+    };
+  }
+
+  /// Відновлює модель із документа Firestore, де `id` — це `doc.id`.
+  factory TaskItem.fromMap(String id, Map<String, dynamic> map) {
+    return TaskItem(
+      id: id,
+      title: (map['title'] as String?)?.trim() ?? '',
+      description: (map['description'] as String?)?.trim() ?? '',
+      assigneeId: map['assigneeId'] as String?,
+      assigneeName: map['assigneeName'] as String?,
+      status: _statusFromName(map['status']),
+    );
+  }
+
+  static TaskStatus _statusFromName(Object? value) {
+    for (final status in TaskStatus.values) {
+      if (status.name == value) return status;
+    }
+    return TaskStatus.todo;
+  }
+
   TaskItem copyWith({
     String? id,
     String? title,

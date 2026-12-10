@@ -28,6 +28,7 @@ class _MeetingFormDialogState extends State<MeetingFormDialog> {
   late TimeOfDay? _end;
   late int _participants;
   bool _submitted = false;
+  bool _isSaving = false;
 
   AutovalidateMode get _fieldAutovalidateMode => _submitted
       ? AutovalidateMode.onUserInteraction
@@ -103,15 +104,14 @@ class _MeetingFormDialogState extends State<MeetingFormDialog> {
       _dateController.text = _formatDate(_date!);
     });
     if (_submitted) _formKey.currentState?.validate();
-    if (_submitted) _formKey.currentState?.validate();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (_isSaving) return;
     setState(() => _submitted = true);
     if (!_formKey.currentState!.validate()) return;
-    final now = DateTime.now();
     final meeting = Meeting(
-      id: widget.meeting?.id ?? 'meeting-${now.microsecondsSinceEpoch}',
+      id: widget.meeting?.id ?? '',
       title: _titleController.text.trim(),
       date: _date!,
       start: _start!,
@@ -121,10 +121,23 @@ class _MeetingFormDialogState extends State<MeetingFormDialog> {
       description: _descriptionController.text.trim(),
     );
     final provider = context.read<MeetingsProvider>();
-    if (widget.meeting == null) {
-      provider.add(meeting);
-    } else {
-      provider.update(meeting);
+    setState(() => _isSaving = true);
+    final success = widget.meeting == null
+        ? await provider.add(meeting)
+        : await provider.update(meeting);
+    if (!mounted) return;
+    if (!success) {
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              provider.errorMessage ?? 'Не вдалося зберегти зустріч',
+            ),
+          ),
+        );
+      return;
     }
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
@@ -407,7 +420,11 @@ class _MeetingFormDialogState extends State<MeetingFormDialog> {
         const SizedBox(width: 12),
         SizedBox(
           width: 128,
-          child: PrimaryButton(label: 'Зберегти', onPressed: _save),
+          child: PrimaryButton(
+            label: 'Зберегти',
+            onPressed: _save,
+            isLoading: _isSaving,
+          ),
         ),
       ],
     );

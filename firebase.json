@@ -1,1 +1,17 @@
-{"flutter":{"platforms":{"dart":{"lib/firebase_options.dart":{"projectId":"club-organizer-80692","configurations":{"web":"1:602387101925:web:5e9298aaa6826e576b3c0c"}}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "club-organizer-80692",
+          "configurations": {
+            "web": "1:602387101925:web:5e9298aaa6826e576b3c0c"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  }
+}

@@ -7,6 +7,7 @@ import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/auth_background.dart';
 import '../../core/widgets/auth_heading.dart';
 import '../../core/widgets/primary_button.dart';
+import '../profile/providers/profile_provider.dart';
 import 'auth_form_utils.dart';
 import 'providers/auth_provider.dart';
 
@@ -50,6 +51,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
     if (!mounted) return;
     if (success) {
+      final profile = context.read<ProfileProvider>();
+      final created = await profile.createProfile(
+        firstName: _firstNameController.text.trim(),
+        lastName: _lastNameController.text.trim(),
+        photoUrl: auth.currentUser?.photoURL,
+      );
+      if (!mounted) return;
+      if (!created) {
+        final message =
+            profile.errorMessage ?? 'Не вдалося створити профіль користувача';
+        debugPrint('Не вдалося створити профіль: $message');
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
       context.go('/home');
       return;
     }

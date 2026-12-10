@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/error_state.dart';
 import '../../core/widgets/page_body.dart';
 import '../../core/widgets/status_badge.dart';
 import '../members/providers/members_provider.dart';
@@ -74,9 +75,20 @@ class _TasksScreenState extends State<TasksScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    context.read<TasksProvider>().remove(task.id);
+    final provider = context.read<TasksProvider>();
+    final success = await provider.remove(task.id);
+    if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Завдання видалено')));
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            success
+                ? 'Завдання видалено'
+                : provider.errorMessage ?? 'Не вдалося видалити завдання',
+          ),
+        ),
+      );
   }
 
   @override
@@ -123,6 +135,13 @@ class _TasksScreenState extends State<TasksScreen> {
                 return const Padding(
                   padding: EdgeInsets.symmetric(vertical: 64),
                   child: Center(child: CircularProgressIndicator()),
+                );
+              }
+
+              if (provider.errorMessage != null) {
+                return ErrorState(
+                  message: provider.errorMessage!,
+                  onRetry: () => provider.load(force: true),
                 );
               }
 

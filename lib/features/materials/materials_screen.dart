@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/file_utils.dart';
 import '../../core/utils/uk_date.dart';
 import '../../core/widgets/app_text_field.dart';
+import '../../core/widgets/error_state.dart';
 import '../../core/widgets/page_body.dart';
 import '../../core/widgets/primary_button.dart';
 import '../schedule/providers/meetings_provider.dart';
@@ -84,15 +87,50 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    context.read<MaterialsProvider>().remove(material.id);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Матеріал видалено')));
-  }
-
-  void _download() {
+    final provider = context.read<MaterialsProvider>();
+    final success = await provider.remove(material.id);
+    if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('Файл завантажено')));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            success
+                ? 'Матеріал видалено'
+                : provider.errorMessage ?? 'Не вдалося видалити матеріал',
+          ),
+        ),
+      );
+  }
+
+  Future<void> _download(MaterialItem material) async {
+    final url = material.downloadUrl;
+    final uri = url.isEmpty ? null : Uri.tryParse(url);
+    if (uri == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Файл недоступний для завантаження')),
+        );
+      return;
+    }
+
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!mounted || opened) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Не вдалося відкрити файл')),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Не вдалося відкрити файл')),
+        );
+    }
   }
 
   @override
@@ -109,6 +147,13 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                 return const Padding(
                   padding: EdgeInsets.symmetric(vertical: 64),
                   child: Center(child: CircularProgressIndicator()),
+                );
+              }
+
+              if (provider.materials.isEmpty && provider.errorMessage != null) {
+                return ErrorState(
+                  message: provider.errorMessage!,
+                  onRetry: () => provider.load(force: true),
                 );
               }
 
@@ -147,7 +192,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                     itemCount: materials.length,
                     itemBuilder: (context, index) => _MaterialCard(
                       material: materials[index],
-                      onDownload: _download,
+                      onDownload: () => _download(materials[index]),
                       onDelete: () => _confirmDelete(materials[index]),
                     ),
                   );
@@ -304,7 +349,8 @@ class _MaterialCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${material.fileExtension} · ${material.fileSize} · '
+                    '${material.fileExtension} · '
+                    '${formatFileSize(material.fileSize)} · '
                     '${_formatDate(material.uploadedAt)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

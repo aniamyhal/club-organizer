@@ -1,0 +1,92 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Доступ лише до власного дерева users/{uid}.
+    function ownedBy(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function nonEmptyString(value) {
+      return value is string && value.size() > 0;
+    }
+
+    function optionalString(value) {
+      return value == null || value is string;
+    }
+
+    function isHhMm(value) {
+      return value is string
+        && value.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    // users/{uid} — документ профілю.
+    match /users/{uid} {
+      allow read, delete: if ownedBy(uid);
+      allow create, update: if ownedBy(uid)
+        && request.resource.data.firstName is string
+        && request.resource.data.lastName is string
+        && request.resource.data.phone is string
+        && optionalString(request.resource.data.photoUrl)
+        && request.resource.data.updatedAt is timestamp;
+
+      // users/{uid}/meetings
+      match /meetings/{meetingId} {
+        allow read, delete: if ownedBy(uid);
+        allow create, update: if ownedBy(uid)
+          && nonEmptyString(request.resource.data.title)
+          && request.resource.data.date is timestamp
+          && isHhMm(request.resource.data.start)
+          && isHhMm(request.resource.data.end)
+          && nonEmptyString(request.resource.data.place)
+          && request.resource.data.participants is int
+          && request.resource.data.participants >= 0
+          && request.resource.data.participants <= 100
+          && optionalString(request.resource.data.description);
+      }
+
+      // users/{uid}/members
+      match /members/{memberId} {
+        allow read, delete: if ownedBy(uid);
+        allow create, update: if ownedBy(uid)
+          && nonEmptyString(request.resource.data.firstName)
+          && nonEmptyString(request.resource.data.lastName)
+          && request.resource.data.email is string
+          && request.resource.data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+          && request.resource.data.email == request.resource.data.email.lower()
+          && request.resource.data.phone is string;
+      }
+
+      // users/{uid}/tasks
+      match /tasks/{taskId} {
+        allow read, delete: if ownedBy(uid);
+        allow create, update: if ownedBy(uid)
+          && nonEmptyString(request.resource.data.title)
+          && optionalString(request.resource.data.description)
+          && optionalString(request.resource.data.assigneeId)
+          && optionalString(request.resource.data.assigneeName)
+          && request.resource.data.status in ['todo', 'inProgress', 'done'];
+      }
+
+      // users/{uid}/materials
+      match /materials/{materialId} {
+        allow read, delete: if ownedBy(uid);
+        allow create, update: if ownedBy(uid)
+          && nonEmptyString(request.resource.data.title)
+          && nonEmptyString(request.resource.data.fileName)
+          && request.resource.data.fileExtension in [
+            'png', 'jpg', 'jpeg', 'pdf', 'docx',
+            'PNG', 'JPG', 'JPEG', 'PDF', 'DOCX'
+          ]
+          && request.resource.data.fileSize is int
+          && request.resource.data.fileSize > 0
+          && request.resource.data.fileSize <= 10485760
+          && request.resource.data.uploadedAt is timestamp
+          && request.resource.data.category in ['document', 'image']
+          && request.resource.data.storagePath is string
+          && request.resource.data.downloadUrl is string
+          && optionalString(request.resource.data.meetingId)
+          && optionalString(request.resource.data.meetingTitle);
+      }
+    }
+  }
+}

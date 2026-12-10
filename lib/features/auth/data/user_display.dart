@@ -8,6 +8,7 @@ class UserDisplay {
     required this.initials,
     required this.email,
     required this.photoUrl,
+    this.phone = '',
   });
 
   final String firstName;
@@ -16,6 +17,7 @@ class UserDisplay {
   final String initials;
   final String email;
   final String? photoUrl;
+  final String phone;
 
   factory UserDisplay.fromUser(User? user) {
     if (user == null) {
@@ -36,13 +38,32 @@ class UserDisplay {
         .toList();
     final firstName = nameParts.isEmpty ? '' : nameParts.first;
     final lastName = nameParts.length > 1 ? nameParts.sublist(1).join(' ') : '';
-    final email = (user.email ?? '').trim();
-    final emailName = email.split('@').first;
+
+    return UserDisplay.fromNames(
+      firstName: firstName,
+      lastName: lastName,
+      email: (user.email ?? '').trim(),
+      photoUrl: user.photoURL,
+    );
+  }
+
+  /// Створює відображення з окремих імені та прізвища, без розбору
+  /// `displayName` по пробілах.
+  factory UserDisplay.fromNames({
+    required String firstName,
+    required String lastName,
+    required String email,
+    String? photoUrl,
+    String phone = '',
+  }) {
+    final normalizedEmail = email.trim();
+    final emailName = normalizedEmail.split('@').first;
     final composedName = [
       firstName,
       lastName,
     ].where((part) => part.isNotEmpty).join(' ');
     final fullName = composedName.isEmpty ? emailName : composedName;
+    final normalizedPhotoUrl = photoUrl?.trim();
 
     return UserDisplay(
       firstName: firstName,
@@ -53,8 +74,11 @@ class UserDisplay {
         lastName: lastName,
         emailName: emailName,
       ),
-      email: email,
-      photoUrl: user.photoURL,
+      email: normalizedEmail,
+      photoUrl: normalizedPhotoUrl == null || normalizedPhotoUrl.isEmpty
+          ? null
+          : normalizedPhotoUrl,
+      phone: phone.trim(),
     );
   }
 
@@ -65,6 +89,7 @@ class UserDisplay {
     String? initials,
     String? email,
     String? photoUrl,
+    String? phone,
     bool clearPhoto = false,
   }) {
     return UserDisplay(
@@ -74,6 +99,7 @@ class UserDisplay {
       initials: initials ?? this.initials,
       email: email ?? this.email,
       photoUrl: clearPhoto ? null : (photoUrl ?? this.photoUrl),
+      phone: phone ?? this.phone,
     );
   }
 

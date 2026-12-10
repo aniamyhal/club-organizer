@@ -1,16 +1,31 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/utils/firestore_error.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../data/meetings_repository.dart';
 import '../models/meeting.dart';
 
 enum MeetingFilter { all, upcoming, past }
 
 class MeetingsProvider extends ChangeNotifier {
+  MeetingsProvider({required this.repository, this.auth}) {
+    _wasAuthenticated = auth?.isAuthenticated ?? true;
+    auth?.addListener(_handleAuthChanged);
+  }
+
+  final MeetingsRepository repository;
+  final AuthProvider? auth;
+
   List<Meeting> _meetings = [];
   bool isLoading = false;
+  bool isSaving = false;
   bool _isLoaded = false;
+  bool _wasAuthenticated = true;
+  String? _errorMessage;
   MeetingFilter filter = MeetingFilter.upcoming;
 
   bool get isLoaded => _isLoaded;
+  String? get errorMessage => _errorMessage;
 
   List<Meeting> get allItems => List.unmodifiable(_meetings);
 
@@ -46,7 +61,109 @@ class MeetingsProvider extends ChangeNotifier {
     return List.unmodifiable(items);
   }
 
-  static int _compareMeetings(Meeting a, Meeting b) {
+  Future<void> load({bool force = false}) async {
+    if (isLoading) return;
+    if (_isLoaded && !force) return;
+    if (auth?.isAuthenticated == false) {
+      clear();
+      return;
+    }
+
+    isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      _meetings = await repository.getAll();
+      _isLoaded = true;
+    } catch (error) {
+      _errorMessage = firestoreErrorMessage(error);
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> add(Meeting meeting) async {
+    if (isSaving) return false;
+    isSaving = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final created = await repository.add(meeting);
+      _meetings = [..._meetings, created];
+      return true;
+    } catch (error) {
+      _errorMessage = firestoreErrorMessage(error);
+      return false;
+    } finally {
+      isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> update(Meeting meeting) {
+    return _run(() async {
+      await repository.update(meeting);
+      _meetings = [
+        for (final item in _meetings)
+          if (item.id == meeting.id) meeting else item,
+      ];
+    });
+  }
+
+  Future<bool> remove(String id) {
+    return _run(() async {
+      await repository.delete(id);
+      _meetings = _meetings.where((meeting) => meeting.id != id).toList();
+    });
+  }
+
+  void setFilter(MeetingFilter value) {
+    if (filter == value) return;
+    filter = value;
+    notifyListeners();
+  }
+
+  /// Очищає дані після виходу з облікового запису (FR-06).
+  void clear() {
+    _meetings = [];
+    _isLoaded = false;
+    isLoading = false;
+    isSaving = false;
+    _errorMessage = null;
+    filter = MeetingFilter.upcoming;
+    notifyListeners();
+  }
+
+  void _handleAuthChanged() {
+    final signedIn = auth?.isAuthenticated ?? false;
+    if (signedIn && !_wasAuthenticated) {
+      _wasAuthenticated = true;
+      load(force: true);
+    } else if (!signedIn && _wasAuthenticated) {
+      _wasAuthenticated = false;
+      clear();
+    }
+  }
+
+  Future<bool> _run(Future<void> Function() action) async {
+    if (isSaving) return false;
+    isSaving = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      _errorMessage = firestoreErrorMessage(error);
+      return false;
+    } finally {
+      isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  int _compareMeetings(Meeting a, Meeting b) {
     final byDate = DateTime(
       a.date.year,
       a.date.month,
@@ -58,92 +175,9 @@ class MeetingsProvider extends ChangeNotifier {
     );
   }
 
-  Future<void> load() async {
-    if (_isLoaded || isLoading) return;
-    isLoading = true;
-    notifyListeners();
-    await Future<void>.delayed(const Duration(milliseconds: 600));
-
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    _meetings = [
-      Meeting(
-        id: 'meeting-1',
-        title: 'Основи ліплення з глини',
-        date: today.subtract(const Duration(days: 3)),
-        start: const TimeOfDay(hour: 16, minute: 30),
-        end: const TimeOfDay(hour: 18, minute: 0),
-        place: meetingPlaces[1],
-        participants: 8,
-        description: 'Знайомство з глиною та базовими техніками ліплення.',
-      ),
-      Meeting(
-        id: 'meeting-2',
-        title: 'Кольори та ангоби',
-        date: today.subtract(const Duration(days: 1)),
-        start: const TimeOfDay(hour: 17, minute: 0),
-        end: const TimeOfDay(hour: 18, minute: 30),
-        place: meetingPlaces[1],
-        participants: 7,
-        description: 'Практика роботи з ангобами та кольоровими покриттями.',
-      ),
-      Meeting(
-        id: 'meeting-3',
-        title: 'Створюємо власну чашку',
-        date: today,
-        start: const TimeOfDay(hour: 16, minute: 30),
-        end: const TimeOfDay(hour: 18, minute: 0),
-        place: meetingPlaces[0],
-        participants: 8,
-        description: 'Створення чашки вручну з підготовленої глини.',
-      ),
-      Meeting(
-        id: 'meeting-4',
-        title: 'Глазурування виробів',
-        date: today.add(const Duration(days: 3)),
-        start: const TimeOfDay(hour: 16, minute: 30),
-        end: const TimeOfDay(hour: 18, minute: 0),
-        place: meetingPlaces[1],
-        participants: 6,
-        description: 'Підготовка виробів і нанесення глазурі.',
-      ),
-      Meeting(
-        id: 'meeting-5',
-        title: 'Майстерня кераміки',
-        date: today.add(const Duration(days: 8)),
-        start: const TimeOfDay(hour: 17, minute: 0),
-        end: const TimeOfDay(hour: 18, minute: 30),
-        place: meetingPlaces[0],
-        participants: 5,
-        description: 'Самостійна робота над керамічними виробами.',
-      ),
-    ];
-    _isLoaded = true;
-    isLoading = false;
-    notifyListeners();
-  }
-
-  void add(Meeting meeting) {
-    _meetings = [..._meetings, meeting];
-    notifyListeners();
-  }
-
-  void update(Meeting meeting) {
-    _meetings = [
-      for (final item in _meetings)
-        if (item.id == meeting.id) meeting else item,
-    ];
-    notifyListeners();
-  }
-
-  void remove(String id) {
-    _meetings = _meetings.where((meeting) => meeting.id != id).toList();
-    notifyListeners();
-  }
-
-  void setFilter(MeetingFilter value) {
-    if (filter == value) return;
-    filter = value;
-    notifyListeners();
+  @override
+  void dispose() {
+    auth?.removeListener(_handleAuthChanged);
+    super.dispose();
   }
 }

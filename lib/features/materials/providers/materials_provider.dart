@@ -1,17 +1,44 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../core/storage/storage_repository.dart';
+import '../../../core/utils/file_utils.dart';
+import '../../../core/utils/file_validation.dart';
+import '../../../core/utils/storage_error.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../data/materials_repository.dart';
 import '../models/material_item.dart';
 
 class MaterialsProvider extends ChangeNotifier {
+  MaterialsProvider({
+    required this.repository,
+    required this.storage,
+    this.auth,
+    this.currentUid,
+  }) {
+    _wasAuthenticated = auth?.isAuthenticated ?? true;
+    auth?.addListener(_handleAuthChanged);
+  }
+
+  final MaterialsRepository repository;
+  final StorageRepository storage;
+  final AuthProvider? auth;
+  final String? Function()? currentUid;
+
   List<MaterialItem> _materials = [];
   bool isLoading = false;
+  bool isUploading = false;
+  bool isSaving = false;
   bool _isLoaded = false;
+  bool _wasAuthenticated = true;
+  String? _errorMessage;
   String searchQuery = '';
   MaterialCategory? selectedCategory;
-  final Set<String> _removedMeetingIds = {};
 
   List<MaterialItem> get materials => List.unmodifiable(_materials);
   bool get isLoaded => _isLoaded;
+  String? get errorMessage => _errorMessage;
+
+  String? get _uid => currentUid?.call() ?? auth?.currentUser?.uid;
 
   List<MaterialItem> get visibleItems {
     final query = searchQuery.trim().toLowerCase();
@@ -27,93 +54,132 @@ class MaterialsProvider extends ChangeNotifier {
     return List.unmodifiable(items);
   }
 
-  Future<void> load() async {
-    if (_isLoaded || isLoading) return;
-    isLoading = true;
-    notifyListeners();
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-
-    _materials = [
-      MaterialItem(
-        id: 'material-1',
-        title: 'План занять — квітень.pdf',
-        fileName: 'План занять — квітень.pdf',
-        fileExtension: 'PDF',
-        fileSize: '2,4 МБ',
-        uploadedAt: DateTime(2026, 4, 12),
-        meetingId: 'meeting-1',
-        meetingTitle: 'Основи ліплення з глини',
-        category: MaterialCategory.document,
-      ),
-      MaterialItem(
-        id: 'material-2',
-        title: 'Роботи учасників.jpg',
-        fileName: 'Роботи учасників.jpg',
-        fileExtension: 'JPG',
-        fileSize: '5,1 МБ',
-        uploadedAt: DateTime(2026, 4, 10),
-        meetingId: 'meeting-2',
-        meetingTitle: 'Кольори та ангоби',
-        category: MaterialCategory.image,
-      ),
-      MaterialItem(
-        id: 'material-3',
-        title: 'Кольорознавство.pdf',
-        fileName: 'Кольорознавство.pdf',
-        fileExtension: 'PDF',
-        fileSize: '3,8 МБ',
-        uploadedAt: DateTime(2026, 4, 8),
-        meetingId: 'meeting-2',
-        meetingTitle: 'Кольори та ангоби',
-        category: MaterialCategory.document,
-      ),
-      MaterialItem(
-        id: 'material-4',
-        title: 'Весняний натюрморт.png',
-        fileName: 'Весняний натюрморт.png',
-        fileExtension: 'PNG',
-        fileSize: '2,7 МБ',
-        uploadedAt: DateTime(2026, 4, 6),
-        meetingId: null,
-        meetingTitle: null,
-        category: MaterialCategory.image,
-      ),
-      MaterialItem(
-        id: 'material-5',
-        title: 'Список матеріалів.docx',
-        fileName: 'Список матеріалів.docx',
-        fileExtension: 'DOCX',
-        fileSize: '620 КБ',
-        uploadedAt: DateTime(2026, 4, 4),
-        meetingId: 'meeting-3',
-        meetingTitle: 'Створюємо власну чашку',
-        category: MaterialCategory.document,
-      ),
-      MaterialItem(
-        id: 'material-6',
-        title: 'Розклад на травень.pdf',
-        fileName: 'Розклад на травень.pdf',
-        fileExtension: 'PDF',
-        fileSize: '1,2 МБ',
-        uploadedAt: DateTime(2026, 4, 28),
-        meetingId: null,
-        meetingTitle: null,
-        category: MaterialCategory.document,
-      ),
-    ];
-
-    if (_removedMeetingIds.isNotEmpty) {
-      _materials = [
-        for (final material in _materials)
-          if (material.meetingId == null ||
-              !_removedMeetingIds.contains(material.meetingId))
-            material,
-      ];
+  Future<void> load({bool force = false}) async {
+    if (isLoading) return;
+    if (_isLoaded && !force) return;
+    if (auth?.isAuthenticated == false) {
+      clear();
+      return;
     }
 
-    _isLoaded = true;
-    isLoading = false;
+    isLoading = true;
+    _errorMessage = null;
     notifyListeners();
+    try {
+      _materials = await repository.getAll();
+      _isLoaded = true;
+    } catch (error) {
+      _errorMessage = storageErrorMessage(error);
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Завантажує файл у Supabase Storage, зберігає метадані у Firestore.
+  Future<bool> uploadMaterial({
+    required String title,
+    required String originalFileName,
+    required Uint8List bytes,
+    String? meetingId,
+    String? meetingTitle,
+  }) async {
+    if (isUploading) return false;
+
+    final validation = validateMaterialFile(
+      fileName: originalFileName,
+      sizeBytes: bytes.length,
+    );
+    if (validation != null) {
+      _errorMessage = validation;
+      notifyListeners();
+      return false;
+    }
+
+    final uid = _uid;
+    if (uid == null || uid.isEmpty) {
+      _errorMessage = 'Користувач не автентифікований';
+      notifyListeners();
+      return false;
+    }
+
+    isUploading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    String? uploadedPath;
+    try {
+      final materialId = repository.createId();
+      final extension = fileExtension(originalFileName);
+      final safeName = sanitizeFileName(originalFileName);
+      final path = 'users/$uid/materials/$materialId/$safeName';
+      final downloadUrl = await storage.uploadBytes(
+        path,
+        bytes,
+        contentTypeForExtension(extension),
+      );
+      uploadedPath = path;
+
+      final material = MaterialItem(
+        id: materialId,
+        title: title.trim().isEmpty ? originalFileName : title.trim(),
+        fileName: originalFileName,
+        fileExtension: extension.toUpperCase(),
+        fileSize: bytes.length,
+        uploadedAt: DateTime.now(),
+        meetingId: meetingId,
+        meetingTitle: meetingTitle,
+        category: isImageFile(originalFileName)
+            ? MaterialCategory.image
+            : MaterialCategory.document,
+        storagePath: path,
+        downloadUrl: downloadUrl,
+      );
+      final created = await repository.add(material);
+      _materials = [created, ..._materials];
+      return true;
+    } catch (error) {
+      if (uploadedPath != null) {
+        try {
+          await storage.delete(uploadedPath);
+        } catch (_) {
+          // Не залишаємо зайвий файл, але не перекриваємо основну помилку.
+        }
+      }
+      _errorMessage = storageErrorMessage(error);
+      return false;
+    } finally {
+      isUploading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Видаляє файл у Storage і документ у Firestore.
+  Future<bool> remove(String id) {
+    return _runAction(() async {
+      final material = _materials.where((item) => item.id == id).firstOrNull;
+      final path = material == null ? null : _storagePath(material);
+      if (path != null) await storage.delete(path);
+      await repository.delete(id);
+      _materials = _materials.where((item) => item.id != id).toList();
+    });
+  }
+
+  /// Видаляє всі матеріали, прив'язані до зустрічі (FR-10).
+  Future<bool> removeByMeetingId(String meetingId) {
+    return _runAction(() async {
+      final items = await repository.getByMeetingId(meetingId);
+      final paths = <String>{};
+      for (final material in items) {
+        final path = _storagePath(material);
+        if (path != null) paths.add(path);
+      }
+      if (paths.isNotEmpty) await storage.deleteMany(paths);
+      await repository.deleteByMeetingId(meetingId);
+      _materials = _materials
+          .where((material) => material.meetingId != meetingId)
+          .toList();
+    });
   }
 
   void setSearchQuery(String query) {
@@ -126,21 +192,58 @@ class MaterialsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void add(MaterialItem material) {
-    _materials = [..._materials, material];
+  /// Очищає дані після виходу з облікового запису (FR-06).
+  void clear() {
+    _materials = [];
+    _isLoaded = false;
+    isLoading = false;
+    isUploading = false;
+    isSaving = false;
+    _errorMessage = null;
+    searchQuery = '';
+    selectedCategory = null;
     notifyListeners();
   }
 
-  void remove(String id) {
-    _materials = _materials.where((material) => material.id != id).toList();
-    notifyListeners();
+  void _handleAuthChanged() {
+    final signedIn = auth?.isAuthenticated ?? false;
+    if (signedIn && !_wasAuthenticated) {
+      _wasAuthenticated = true;
+      load(force: true);
+    } else if (!signedIn && _wasAuthenticated) {
+      _wasAuthenticated = false;
+      clear();
+    }
   }
 
-  void removeByMeetingId(String meetingId) {
-    _removedMeetingIds.add(meetingId);
-    _materials = _materials
-        .where((material) => material.meetingId != meetingId)
-        .toList();
+  Future<bool> _runAction(Future<void> Function() action) async {
+    if (isSaving) return false;
+    isSaving = true;
+    _errorMessage = null;
     notifyListeners();
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      _errorMessage = storageErrorMessage(error);
+      return false;
+    } finally {
+      isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  String? _storagePath(MaterialItem material) {
+    if (material.storagePath.isNotEmpty) return material.storagePath;
+    if (material.downloadUrl.isNotEmpty) {
+      return storage.pathFromPublicUrl(material.downloadUrl);
+    }
+    return null;
+  }
+
+  @override
+  void dispose() {
+    auth?.removeListener(_handleAuthChanged);
+    super.dispose();
   }
 }

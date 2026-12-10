@@ -1,11 +1,16 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/file_utils.dart';
+import '../../core/utils/file_validation.dart';
 import '../../core/widgets/app_text_field.dart';
+import '../../core/widgets/primary_button.dart';
 import '../schedule/models/meeting.dart';
 import '../schedule/providers/meetings_provider.dart';
-import 'models/material_item.dart';
 import 'providers/materials_provider.dart';
 
 class UploadMaterialDialog extends StatefulWidget {
@@ -16,35 +21,12 @@ class UploadMaterialDialog extends StatefulWidget {
 }
 
 class _UploadMaterialDialogState extends State<UploadMaterialDialog> {
-  static const _demoFiles = <_DemoFile>[
-    _DemoFile(
-      fileName: 'весняна-виставка.jpg',
-      extension: 'JPG',
-      size: '4,8 МБ',
-      category: MaterialCategory.image,
-    ),
-    _DemoFile(
-      fileName: 'конспект-заняття.pdf',
-      extension: 'PDF',
-      size: '1,5 МБ',
-      category: MaterialCategory.document,
-    ),
-    _DemoFile(
-      fileName: 'список-інструментів.docx',
-      extension: 'DOCX',
-      size: '620 КБ',
-      category: MaterialCategory.document,
-    ),
-  ];
-
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   AutovalidateMode _autovalidateMode = AutovalidateMode.disabled;
-  int _demoIndex = -1;
+  _PickedFile? _pickedFile;
+  String? _fileError;
   String? _meetingId;
-
-  _DemoFile? get _selectedDemo =>
-      _demoIndex < 0 ? null : _demoFiles[_demoIndex];
 
   @override
   void dispose() {
@@ -52,38 +34,81 @@ class _UploadMaterialDialogState extends State<UploadMaterialDialog> {
     super.dispose();
   }
 
-  void _cycleDemoFile() {
-    setState(() {
-      _demoIndex = (_demoIndex + 1) % _demoFiles.length;
-      if (_titleController.text.trim().isEmpty) {
-        _titleController.text = _demoFiles[_demoIndex].fileName;
+  Future<void> _pickFile() async {
+    if (context.read<MaterialsProvider>().isUploading) return;
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        withData: true,
+        type: FileType.custom,
+        allowedExtensions: materialAllowedExtensions,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      final bytes = file.bytes;
+      if (bytes == null) {
+        if (!mounted) return;
+        setState(() {
+          _pickedFile = null;
+          _fileError = 'Не вдалося прочитати файл';
+        });
+        return;
       }
-    });
-    if (_autovalidateMode != AutovalidateMode.disabled) {
-      _formKey.currentState?.validate();
+
+      final error = validateMaterialFile(
+        fileName: file.name,
+        sizeBytes: bytes.length,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (error == null) {
+          _pickedFile = _PickedFile(name: file.name, bytes: bytes);
+          _fileError = null;
+          if (_titleController.text.trim().isEmpty) {
+            _titleController.text = file.name;
+          }
+        } else {
+          _fileError = error;
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _fileError = 'Не вдалося відкрити вибір файлу');
     }
   }
 
-  void _save(List<Meeting> meetings) {
-    if (!_formKey.currentState!.validate()) {
-      setState(() => _autovalidateMode = AutovalidateMode.onUserInteraction);
+  Future<void> _save(List<Meeting> meetings) async {
+    final provider = context.read<MaterialsProvider>();
+    if (provider.isUploading) return;
+
+    setState(() => _autovalidateMode = AutovalidateMode.onUserInteraction);
+    final picked = _pickedFile;
+    if (picked == null) {
+      setState(() => _fileError = 'Оберіть файл для завантаження');
+      return;
+    }
+    if (!_formKey.currentState!.validate()) return;
+
+    final meeting = meetings.where((item) => item.id == _meetingId).firstOrNull;
+    final success = await provider.uploadMaterial(
+      title: _titleController.text.trim(),
+      originalFileName: picked.name,
+      bytes: picked.bytes,
+      meetingId: meeting?.id,
+      meetingTitle: meeting?.title,
+    );
+    if (!mounted) return;
+
+    if (!success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            provider.errorMessage ?? 'Не вдалося завантажити матеріал',
+          ),
+        ),
+      );
       return;
     }
 
-    final demo = _selectedDemo ?? _demoFiles.first;
-    final meeting = meetings.where((item) => item.id == _meetingId).firstOrNull;
-    final material = MaterialItem(
-      id: 'material-${DateTime.now().microsecondsSinceEpoch}',
-      title: _titleController.text.trim(),
-      fileName: demo.fileName,
-      fileExtension: demo.extension,
-      fileSize: demo.size,
-      uploadedAt: DateTime.now(),
-      meetingId: meeting?.id,
-      meetingTitle: meeting?.title,
-      category: demo.category,
-    );
-    context.read<MaterialsProvider>().add(material);
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
     messenger.showSnackBar(
@@ -94,129 +119,174 @@ class _UploadMaterialDialogState extends State<UploadMaterialDialog> {
   @override
   Widget build(BuildContext context) {
     final meetings = context.watch<MeetingsProvider>().allItems;
+    final uploading = context.watch<MaterialsProvider>().isUploading;
     final selectedMeetingId =
         meetings.any((meeting) => meeting.id == _meetingId) ? _meetingId : null;
 
-    return AlertDialog(
-      backgroundColor: Colors.white,
-      surfaceTintColor: Colors.transparent,
-      constraints: const BoxConstraints(maxWidth: 480),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      titlePadding: const EdgeInsets.fromLTRB(24, 24, 16, 0),
-      contentPadding: const EdgeInsets.all(24),
-      actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-      actionsAlignment: MainAxisAlignment.end,
-      title: Row(
-        children: [
-          const Expanded(
-            child: Text(
-              'Завантажити матеріал',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+    return PopScope(
+      canPop: !uploading,
+      child: AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        constraints: const BoxConstraints(maxWidth: 480),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        titlePadding: const EdgeInsets.fromLTRB(24, 24, 16, 0),
+        contentPadding: const EdgeInsets.all(24),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        actionsAlignment: MainAxisAlignment.end,
+        title: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Завантажити матеріал',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Закрити',
+              onPressed: uploading ? null : () => Navigator.pop(context),
+              icon: const Icon(Icons.close),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: Form(
+            key: _formKey,
+            autovalidateMode: _autovalidateMode,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(top: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _FilePickerBox(
+                    picked: _pickedFile,
+                    enabled: !uploading,
+                    onTap: _pickFile,
+                  ),
+                  if (uploading) ...[
+                    const SizedBox(height: 16),
+                    const LinearProgressIndicator(minHeight: 4),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Завантаження файлу…',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                  if (_fileError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _fileError!,
+                      style: const TextStyle(
+                        color: AppColors.danger,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  AppTextField(
+                    label: 'Назва матеріалу',
+                    controller: _titleController,
+                    enabled: !uploading,
+                    autovalidateMode: _autovalidateMode,
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Введіть назву матеріалу'
+                        : null,
+                  ),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedMeetingId ?? '',
+                    isExpanded: true,
+                    itemHeight: 48,
+                    menuMaxHeight: 240,
+                    dropdownColor: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    icon: const Icon(
+                      Icons.keyboard_arrow_down,
+                      color: AppColors.muted,
+                    ),
+                    autovalidateMode: _autovalidateMode,
+                    decoration: const InputDecoration(
+                      labelText: 'Прив\'язати до зустрічі',
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 16,
+                      ),
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text(
+                          'Без прив\'язки',
+                          style: TextStyle(color: AppColors.text, fontSize: 14),
+                        ),
+                      ),
+                      for (final meeting in meetings)
+                        DropdownMenuItem(
+                          value: meeting.id,
+                          child: Text(
+                            meeting.title,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppColors.text,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                    ],
+                    onChanged: uploading
+                        ? null
+                        : (value) => setState(
+                            () => _meetingId = value == null || value.isEmpty
+                                ? null
+                                : value,
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
-          IconButton(
-            tooltip: 'Закрити',
-            onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.close),
+        ),
+        actions: [
+          TextButton(
+            onPressed: uploading ? null : () => Navigator.pop(context),
+            style: TextButton.styleFrom(foregroundColor: AppColors.primary),
+            child: const Text('Скасувати'),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 160,
+            child: PrimaryButton(
+              label: 'Завантажити',
+              onPressed: () => _save(meetings),
+              isLoading: uploading,
+            ),
           ),
         ],
       ),
-      content: SizedBox(
-        width: 480,
-        child: Form(
-          key: _formKey,
-          autovalidateMode: _autovalidateMode,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.only(top: 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _DemoFilePicker(selected: _selectedDemo, onTap: _cycleDemoFile),
-                const SizedBox(height: 20),
-                AppTextField(
-                  label: 'Назва матеріалу',
-                  controller: _titleController,
-                  autovalidateMode: _autovalidateMode,
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Введіть назву матеріалу'
-                      : null,
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: selectedMeetingId ?? '',
-                  isExpanded: true,
-                  itemHeight: 48,
-                  menuMaxHeight: 240,
-                  dropdownColor: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  icon: const Icon(
-                    Icons.keyboard_arrow_down,
-                    color: AppColors.muted,
-                  ),
-                  autovalidateMode: _autovalidateMode,
-                  decoration: const InputDecoration(
-                    labelText: 'Прив\'язати до зустрічі',
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 16,
-                    ),
-                  ),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text(
-                        'Без прив\'язки',
-                        style: TextStyle(color: AppColors.text, fontSize: 14),
-                      ),
-                    ),
-                    for (final meeting in meetings)
-                      DropdownMenuItem(
-                        value: meeting.id,
-                        child: Text(
-                          meeting.title,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.text,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                  ],
-                  onChanged: (value) => setState(
-                    () => _meetingId = value == null || value.isEmpty
-                        ? null
-                        : value,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          style: TextButton.styleFrom(foregroundColor: AppColors.primary),
-          child: const Text('Скасувати'),
-        ),
-        const SizedBox(width: 12),
-        FilledButton(
-          onPressed: () => _save(meetings),
-          child: const Text('Завантажити', softWrap: false),
-        ),
-      ],
     );
   }
 }
 
-class _DemoFilePicker extends StatelessWidget {
-  const _DemoFilePicker({required this.selected, required this.onTap});
+class _FilePickerBox extends StatelessWidget {
+  const _FilePickerBox({
+    required this.picked,
+    required this.enabled,
+    required this.onTap,
+  });
 
-  final _DemoFile? selected;
+  final _PickedFile? picked;
+  final bool enabled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final file = picked;
     return Container(
       decoration: BoxDecoration(
         color: AppColors.scaffold,
@@ -229,7 +299,7 @@ class _DemoFilePicker extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: onTap,
+            onTap: enabled ? onTap : null,
             child: SizedBox(
               width: double.infinity,
               height: 164,
@@ -239,7 +309,7 @@ class _DemoFilePicker extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(
-                      selected == null
+                      file == null
                           ? Icons.cloud_upload_outlined
                           : Icons.insert_drive_file_outlined,
                       size: 34,
@@ -247,7 +317,7 @@ class _DemoFilePicker extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      selected?.fileName ?? 'Оберіть демо-файл для додавання',
+                      file?.name ?? 'Оберіть файл для завантаження',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
@@ -255,9 +325,10 @@ class _DemoFilePicker extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      selected == null
+                      file == null
                           ? 'PNG, JPG, PDF, DOCX до 10 МБ'
-                          : '${selected!.extension} · ${selected!.size} · '
+                          : '${fileExtension(file.name).toUpperCase()} · '
+                                '${formatFileSize(file.bytes.length)} · '
                                 'натисніть, щоб обрати інший',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -278,18 +349,11 @@ class _DemoFilePicker extends StatelessWidget {
   }
 }
 
-class _DemoFile {
-  const _DemoFile({
-    required this.fileName,
-    required this.extension,
-    required this.size,
-    required this.category,
-  });
+class _PickedFile {
+  const _PickedFile({required this.name, required this.bytes});
 
-  final String fileName;
-  final String extension;
-  final String size;
-  final MaterialCategory category;
+  final String name;
+  final Uint8List bytes;
 }
 
 class _DashedBorderPainter extends CustomPainter {

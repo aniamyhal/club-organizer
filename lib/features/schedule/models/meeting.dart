@@ -1,4 +1,7 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+
+import '../../../core/utils/firestore_converters.dart';
 
 const meetingPlaces = <String>[
   'Майстерня 1',
@@ -27,6 +30,33 @@ class Meeting {
   final String place;
   final int participants;
   final String description;
+
+  /// Дані документа без `id` і службових полів.
+  Map<String, dynamic> toMap() {
+    return {
+      'title': title,
+      'date': Timestamp.fromDate(date),
+      'start': timeOfDayToFirestore(start),
+      'end': timeOfDayToFirestore(end),
+      'place': place,
+      'participants': participants,
+      'description': description,
+    };
+  }
+
+  /// Відновлює модель із документа Firestore, де `id` — це `doc.id`.
+  factory Meeting.fromMap(String id, Map<String, dynamic> map) {
+    return Meeting(
+      id: id,
+      title: (map['title'] as String?)?.trim() ?? '',
+      date: dateFromFirestore(map['date']),
+      start: timeOfDayFromFirestore(map['start']),
+      end: timeOfDayFromFirestore(map['end']),
+      place: (map['place'] as String?)?.trim() ?? '',
+      participants: (map['participants'] as num?)?.toInt() ?? 0,
+      description: (map['description'] as String?)?.trim() ?? '',
+    );
+  }
 
   Meeting copyWith({
     String? id,

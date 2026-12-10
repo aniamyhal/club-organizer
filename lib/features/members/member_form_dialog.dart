@@ -23,6 +23,7 @@ class _MemberFormDialogState extends State<MemberFormDialog> {
   late final TextEditingController _emailController;
   late final TextEditingController _phoneController;
   AutovalidateMode _autovalidateMode = AutovalidateMode.disabled;
+  bool _isSaving = false;
 
   bool get _isEditing => widget.member != null;
 
@@ -76,25 +77,37 @@ class _MemberFormDialogState extends State<MemberFormDialog> {
     return null;
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (_isSaving) return;
     if (_formKey.currentState?.validate() != true) {
       setState(() => _autovalidateMode = AutovalidateMode.onUserInteraction);
       return;
     }
     final provider = context.read<MembersProvider>();
     final member = Member(
-      id:
-          widget.member?.id ??
-          'member-${DateTime.now().microsecondsSinceEpoch}',
+      id: widget.member?.id ?? '',
       firstName: _firstNameController.text.trim(),
       lastName: _lastNameController.text.trim(),
       email: _emailController.text.trim(),
       phone: _phoneController.text.trim(),
     );
-    if (_isEditing) {
-      provider.update(member);
-    } else {
-      provider.add(member);
+    setState(() => _isSaving = true);
+    final success = _isEditing
+        ? await provider.update(member)
+        : await provider.add(member);
+    if (!mounted) return;
+    if (!success) {
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              provider.errorMessage ?? 'Не вдалося зберегти учасника',
+            ),
+          ),
+        );
+      return;
     }
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
@@ -221,7 +234,11 @@ class _MemberFormDialogState extends State<MemberFormDialog> {
         const SizedBox(width: 12),
         SizedBox(
           width: 128,
-          child: PrimaryButton(label: 'Зберегти', onPressed: _save),
+          child: PrimaryButton(
+            label: 'Зберегти',
+            onPressed: _save,
+            isLoading: _isSaving,
+          ),
         ),
       ],
     );

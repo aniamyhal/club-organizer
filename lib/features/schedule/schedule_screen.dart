@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/uk_date.dart';
+import '../../core/widgets/error_state.dart';
 import '../../core/widgets/page_body.dart';
 import '../materials/providers/materials_provider.dart';
 import 'meeting_form_dialog.dart';
@@ -64,10 +65,37 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    context.read<MaterialsProvider>().removeByMeetingId(meeting.id);
-    context.read<MeetingsProvider>().remove(meeting.id);
+    final materials = context.read<MaterialsProvider>();
+    final materialsRemoved = await materials.removeByMeetingId(meeting.id);
+    if (!mounted) return;
+    if (!materialsRemoved) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              materials.errorMessage ??
+                  'Не вдалося видалити матеріали зустрічі',
+            ),
+          ),
+        );
+      return;
+    }
+
+    final provider = context.read<MeetingsProvider>();
+    final success = await provider.remove(meeting.id);
+    if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Зустріч видалено')));
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            success
+                ? 'Зустріч видалено'
+                : provider.errorMessage ?? 'Не вдалося видалити зустріч',
+          ),
+        ),
+      );
   }
 
   @override
@@ -121,6 +149,13 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 return const Padding(
                   padding: EdgeInsets.symmetric(vertical: 64),
                   child: Center(child: CircularProgressIndicator()),
+                );
+              }
+
+              if (provider.errorMessage != null) {
+                return ErrorState(
+                  message: provider.errorMessage!,
+                  onRetry: () => provider.load(force: true),
                 );
               }
 

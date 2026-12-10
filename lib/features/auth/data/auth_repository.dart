@@ -79,9 +79,13 @@ class AuthRepository {
   Future<void> updatePhotoUrl(String? url) async {
     final user = _requireCurrentUser();
     final trimmed = url?.trim();
+    // Порожній рядок надійніше очищає фото на web, ніж `null`.
     await user.updatePhotoURL(
-      trimmed == null || trimmed.isEmpty ? null : trimmed,
+      trimmed == null || trimmed.isEmpty ? '' : trimmed,
     );
+    // Без reload() властивість photoURL у поточному екземплярі User
+    // може лишитися старою, і UI покаже видалене фото.
+    await user.reload();
   }
 
   Future<void> changePassword({

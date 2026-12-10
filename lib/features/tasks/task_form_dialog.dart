@@ -25,6 +25,7 @@ class _TaskFormDialogState extends State<TaskFormDialog> {
   late String? _assigneeId;
   late TaskStatus _status;
   AutovalidateMode _autovalidateMode = AutovalidateMode.disabled;
+  bool _isSaving = false;
 
   bool get _isEditing => widget.task != null;
 
@@ -46,7 +47,8 @@ class _TaskFormDialogState extends State<TaskFormDialog> {
     super.dispose();
   }
 
-  void _save(List<Member> members) {
+  Future<void> _save(List<Member> members) async {
+    if (_isSaving) return;
     if (!_formKey.currentState!.validate()) {
       setState(() => _autovalidateMode = AutovalidateMode.onUserInteraction);
       return;
@@ -56,7 +58,7 @@ class _TaskFormDialogState extends State<TaskFormDialog> {
         ? null
         : members.where((member) => member.id == _assigneeId).firstOrNull;
     final task = TaskItem(
-      id: widget.task?.id ?? 'task-${DateTime.now().microsecondsSinceEpoch}',
+      id: widget.task?.id ?? '',
       title: _titleController.text.trim(),
       description: _descriptionController.text.trim(),
       assigneeId: assignee?.id,
@@ -64,10 +66,23 @@ class _TaskFormDialogState extends State<TaskFormDialog> {
       status: _status,
     );
     final provider = context.read<TasksProvider>();
-    if (_isEditing) {
-      provider.update(task);
-    } else {
-      provider.add(task);
+    setState(() => _isSaving = true);
+    final success = _isEditing
+        ? await provider.update(task)
+        : await provider.add(task);
+    if (!mounted) return;
+    if (!success) {
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              provider.errorMessage ?? 'Не вдалося зберегти завдання',
+            ),
+          ),
+        );
+      return;
     }
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
@@ -227,6 +242,7 @@ class _TaskFormDialogState extends State<TaskFormDialog> {
           child: PrimaryButton(
             label: 'Зберегти',
             onPressed: () => _save(members),
+            isLoading: _isSaving,
           ),
         ),
       ],
